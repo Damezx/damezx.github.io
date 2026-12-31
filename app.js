@@ -45,6 +45,7 @@
         if (FS.lastHandle) {
           try {
             var p = await FS.lastHandle.queryPermission({ mode: "readwrite" });
+            if (p === "prompt") p = await FS.lastHandle.requestPermission({ mode: "readwrite" });
             if (p === "granted") w = await FS.lastHandle.createWritable();
           } catch (e1) { w = null; }
         }
@@ -77,7 +78,7 @@
         });
         var f = await arr[0].getFile();
         var text = await f.text();
-        FS.lastHandle = null;
+        FS.lastHandle = arr[0];   /* 记住这份文件：之后再点「保存」直接覆盖它，不再弹框 */
         FS.callPy("_shim_mod.web_file_open(" + FS.q(text) + ", " + FS.q(f.name) + ")");
       } catch (err) {
         if (err && err.name === "AbortError") {
