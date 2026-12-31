@@ -6,9 +6,11 @@ window.CircuitRuntime = (() => {
   "use strict";
   const PYODIDE_VER = "0.27.5";
   const PYODIDE_BASE = "https://gcore.jsdelivr.net/pyodide/v" + PYODIDE_VER + "/full/";
+  /* 固定到具体提交版本，避免 CDN 对 @main 的旧缓存把老旧 shim.py 发回来 */
+  const SITE_REV = "82a2721cad4d17659ea1aea705cfa454ab20ab1e";
   const MIRRORS = (typeof location !== "undefined" && /[?&]nocdn=1/.test(location.search || "")) ? [] : [
-    "https://gcore.jsdelivr.net/gh/Damezx/damezx.github.io@main/",
-    "https://testingcf.jsdelivr.net/gh/Damezx/damezx.github.io@main/"
+    "https://gcore.jsdelivr.net/gh/Damezx/damezx.github.io@" + SITE_REV + "/",
+    "https://testingcf.jsdelivr.net/gh/Damezx/damezx.github.io@" + SITE_REV + "/"
   ];
   let py = null;
   let fBoot = null, fTick = null, fMeta = null, fEncode = null, fDecode = null;
