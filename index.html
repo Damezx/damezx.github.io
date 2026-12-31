@@ -16,15 +16,92 @@
   #loading .big { font-size: 20px; font-weight: 700; color: #56a0ff; letter-spacing: 1px; }
   #loading .sub { color: #8b98a9; font-size: 13px; }
   #err { color: #ff7b72; white-space: pre-wrap; max-width: 80vw; font-size: 12px; }
+  #winDl { position: fixed; right: 14px; bottom: 70px; z-index: 20; display: inline-flex; align-items: center;
+    gap: 6px; padding: 7px 13px; border-radius: 999px; cursor: pointer; user-select: none;
+    background: #1b2534; color: #dfe8f5; border: 1px solid #3c5a86; box-shadow: 0 3px 10px rgba(0,0,0,.45);
+    font: 12px/1.2 "Microsoft YaHei", "PingFang SC", sans-serif; text-decoration: none; white-space: nowrap; }
+  #winDl:hover { background: #24344a; border-color: #5a8fd6; color: #fff; }
+  #winDl:active { transform: translateY(1px); }
+  #winDl.busy { cursor: progress; color: #9fd0ff; }
+  #winDl svg { flex: 0 0 auto; }
 </style>
 </head>
 <body>
 <div id="wrap"><canvas id="screen" tabindex="0"></canvas></div>
 <textarea id="ime" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+<a id="winDl" href="#" title="下载 Windows 64 位安装包（约 28 MB）">
+  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8"/><path d="M4.5 7.2 8 10.7l3.5-3.5"/><path d="M2.5 13.5h11"/></svg>
+  <span id="winDlTxt">下载 Windows 64位</span>
+</a>
 <div id="loading"><div class="big">电路建模模拟器</div><div class="sub" id="loadtxt">正在启动…</div><div id="err"></div></div>
 <script src="https://gcore.jsdelivr.net/pyodide/v0.27.5/full/pyodide.js"></script>
 <script src="renderer.js"></script>
 <script src="py_runtime.js"></script>
 <script src="app.js"></script>
+<script>
+/* 「下载 Windows 64位」按钮：把仓库里两段分片取回拼成完整的安装包，再触发浏览器下载 */
+(function () {
+  "use strict";
+  var btn = document.getElementById("winDl");
+  var txt = document.getElementById("winDlTxt");
+  if (!btn || !txt) return;
+  var LABEL = "下载 Windows 64位";
+  var PARTS = ["CircuitSim_Setup_v2.51.5.part1.bin", "CircuitSim_Setup_v2.51.5.part2.bin"];
+  var TOTAL = 29185120;
+  var FILENAME = "电路模拟系统安装包_v2.51.5.exe";
+  var busy = false;
+  function label(s) { txt.textContent = s; btn.title = s; }
+  function reset(ms) {
+    setTimeout(function () { busy = false; btn.classList.remove("busy"); label(LABEL); }, ms);
+  }
+  btn.addEventListener("click", async function (e) {
+    e.preventDefault();
+    if (busy) return;
+    busy = true;
+    btn.classList.add("busy");
+    label("正在下载… 0%");
+    try {
+      var blobs = [];
+      var got = 0;
+      for (var i = 0; i < PARTS.length; i++) {
+        var r = await fetch(PARTS[i], { cache: "force-cache" });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        if (r.body && r.body.getReader) {
+          var reader = r.body.getReader();
+          var chunks = [];
+          while (true) {
+            var x = await reader.read();
+            if (x.done) break;
+            chunks.push(x.value);
+            got += x.value.length;
+            label("正在下载… " + Math.min(100, Math.floor(got / TOTAL * 100)) + "%");
+          }
+          blobs.push(new Blob(chunks));
+        } else {
+          var ab = await r.arrayBuffer();
+          got += ab.byteLength;
+          blobs.push(new Blob([ab]));
+        }
+      }
+      var blob = new Blob(blobs, { type: "application/octet-stream" });
+      if (blob.size !== TOTAL) throw new Error("size " + blob.size);
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = FILENAME;
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 120000);
+      label("已开始下载，请在浏览器下载栏查看");
+      reset(6000);
+    } catch (err) {
+      label("下载失败，请重试");
+      reset(3000);
+    }
+  });
+})();
+</script>
 </body>
 </html>
