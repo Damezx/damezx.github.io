@@ -3,80 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>电路建模模拟器 · circuit</title>
+<title>电路建模模拟器</title>
 <style>
-  :root { --bg:#0d1117; --bar:#161c25; --panel:#131922; --line:#2a3442;
-          --txt:#dfe6f0; --sub:#8b98a9; --accent:#f0b449; --green:#5fd08a; }
-  * { box-sizing:border-box; }
-  html,body { margin:0; height:100%; background:var(--bg); color:var(--txt);
-    font:13px/1.45 "Microsoft YaHei","PingFang SC",system-ui,sans-serif; overflow:hidden; }
-  #top { height:46px; display:flex; align-items:center; gap:8px; padding:0 12px;
-    background:var(--bar); border-bottom:1px solid var(--line); }
-  #top .brand { font-weight:700; font-size:15px; color:var(--accent); margin-right:6px; white-space:nowrap; }
-  #top .brand small { color:var(--sub); font-weight:400; font-size:11px; margin-left:6px; }
-  button { background:#252d39; color:var(--txt); border:1px solid #3a4656;
-    border-radius:6px; padding:5px 10px; cursor:pointer; font:inherit; white-space:nowrap; }
-  button:hover { background:#323d4d; border-color:#55647a; }
-  button.primary { background:#a8701e; border-color:#d29132; color:#fff; }
-  button.primary:hover { background:#c18425; }
-  #top .spacer { flex:1; }
-  #status { color:var(--green); font-size:12px; white-space:nowrap; }
-  #main { position:fixed; top:46px; left:0; right:0; bottom:0; display:flex; }
-  #left { width:176px; flex:none; background:var(--panel); border-right:1px solid var(--line);
-    display:flex; flex-direction:column; padding:8px; }
-  #left select, #left input { width:100%; background:#0c121a; color:var(--txt);
-    border:1px solid #3a4656; border-radius:5px; padding:5px 6px; font:inherit; margin-bottom:6px; }
-  #list { flex:1; overflow-y:auto; }
-  .item { display:flex; align-items:center; gap:6px; padding:5px 7px; margin-bottom:3px;
-    border:1px solid transparent; border-radius:6px; cursor:pointer; user-select:none; }
-  .item:hover { background:#1e2734; border-color:#3a4656; }
-  .item span { font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .more { color:var(--sub); font-size:11px; padding:6px; text-align:center; }
-  #stage { flex:1; position:relative; overflow:hidden; background:#0d1117; }
-  #c { display:block; cursor:crosshair; touch-action:none; }
-  #right { width:210px; flex:none; background:var(--panel); border-left:1px solid var(--line);
-    padding:10px; overflow-y:auto; }
-  #right h3 { margin:2px 0 8px; font-size:12px; color:var(--accent); }
-  .kv { display:flex; justify-content:space-between; gap:8px; padding:4px 0;
-    border-bottom:1px solid #1e2632; font-size:12px; }
-  .kv b { color:#fff; font-weight:600; text-align:right; word-break:break-all; }
-  .kv span { color:var(--sub); flex:none; }
-  #right input { width:100%; background:#0c121a; color:var(--txt); border:1px solid #3a4656;
-    border-radius:5px; padding:5px 7px; font:inherit; margin:4px 0; }
-  .hint { color:var(--sub); font-size:11px; line-height:1.6; margin-top:10px; }
-  #msg { position:fixed; bottom:16px; left:50%; transform:translateX(-50%);
-    background:#1f2937ee; border:1px solid #3d4c60; color:#e8eef7; padding:7px 16px;
-    border-radius:8px; font-size:13px; opacity:0; pointer-events:none; transition:opacity .25s; z-index:9; }
-  #msg.show { opacity:1; }
-  #loading { position:fixed; inset:0; background:#0d1117; display:flex; align-items:center;
-    justify-content:center; flex-direction:column; gap:12px; z-index:20; }
-  #loading .big { font-size:18px; color:var(--accent); font-weight:700; }
-  #loading .sub { color:var(--sub); font-size:13px; }
+  html, body { margin: 0; height: 100%; background: #121418; overflow: hidden; }
+  #wrap { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #screen { display: block; outline: none; background: #121418; }
+  #ime { position: fixed; left: 0; top: 0; width: 1px; height: 1px; opacity: 0;
+         border: 0; padding: 0; margin: 0; resize: none; overflow: hidden; font-size: 16px; }
+  #loading { position: fixed; inset: 0; background: #121418; display: flex; align-items: center;
+    justify-content: center; flex-direction: column; gap: 14px; z-index: 10;
+    font: 14px/1.5 "Microsoft YaHei", "PingFang SC", sans-serif; color: #dfe6f0; }
+  #loading .big { font-size: 20px; font-weight: 700; color: #56a0ff; letter-spacing: 1px; }
+  #loading .sub { color: #8b98a9; font-size: 13px; }
+  #err { color: #ff7b72; white-space: pre-wrap; max-width: 80vw; font-size: 12px; }
 </style>
 </head>
 <body>
-<div id="loading"><div class="big">电路建模模拟器</div><div class="sub" id="loadtxt">正在启动…</div></div>
-<div id="top">
-  <span class="brand">电路建模模拟器<small>circuit</small></span>
-  <button id="btnShare" class="primary">复制分享链接</button>
-  <button id="btnSave">保存 .circuit</button>
-  <button id="btnOpen">打开 .circuit</button>
-  <button id="btnUndo">撤销</button>
-  <span class="spacer"></span>
-  <span id="status">就绪</span>
-</div>
-<div id="main">
-  <div id="left">
-    <select id="catSel"></select>
-    <input id="search" type="text" placeholder="搜索 13154 个元件…" autocomplete="off">
-    <div id="list"></div>
-  </div>
-  <div id="stage"><canvas id="c" width="960" height="600"></canvas></div>
-  <div id="right"><div id="info"></div></div>
-</div>
-<input id="file" type="file" accept=".circuit,.json" hidden>
-<div id="msg"></div>
-<script src="https://cdn.jsdelivr.net/pyodide/v0.27.5/full/pyodide.js"></script>
+<div id="wrap"><canvas id="screen" tabindex="0"></canvas></div>
+<textarea id="ime" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+<div id="loading"><div class="big">电路建模模拟器</div><div class="sub" id="loadtxt">正在启动…</div><div id="err"></div></div>
+<script src="https://gcore.jsdelivr.net/pyodide/v0.27.5/full/pyodide.js"></script>
+<script src="renderer.js"></script>
 <script src="py_runtime.js"></script>
 <script src="app.js"></script>
 </body>
