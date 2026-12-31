@@ -6,15 +6,35 @@ window.CircuitRuntime = (() => {
   "use strict";
   const PYODIDE_VER = "0.27.5";
   const PYODIDE_BASE = "https://gcore.jsdelivr.net/pyodide/v" + PYODIDE_VER + "/full/";
+  const MIRRORS = (typeof location !== "undefined" && /[?&]nocdn=1/.test(location.search || "")) ? [] : [
+    "https://gcore.jsdelivr.net/gh/Damezx/damezx.github.io@main/",
+    "https://testingcf.jsdelivr.net/gh/Damezx/damezx.github.io@main/"
+  ];
   let py = null;
   let fBoot = null, fTick = null, fMeta = null, fEncode = null, fDecode = null;
+
+  /* 优先走 jsDelivr 国内节点，取不到再回落到本站源站的同名文件 */
+  async function fetchText(name) {
+    const urls = MIRRORS.map((base) => base + name).concat([name]);
+    let lastErr = null;
+    for (const u of urls) {
+      try {
+        const r = await fetch(u, { cache: "no-store" });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        const t = await r.text();
+        if (!t || t.length < 200) throw new Error("empty");
+        return t;
+      } catch (err) { lastErr = err; }
+    }
+    throw lastErr || new Error("无法加载 " + name);
+  }
 
   async function init(onProgress) {
     const prog = onProgress || (() => {});
     prog("正在启动浏览器 Python 引擎…");
     py = await loadPyodide({ indexURL: PYODIDE_BASE });
     prog("正在装载桌面版绘制层…");
-    const shimSrc = await (await fetch("shim.py", { cache: "no-store" })).text();
+    const shimSrc = await fetchText("shim.py");
     py.FS.writeFile("/shim.py", shimSrc);
     py.runPython([
       "import types, sys",
@@ -26,7 +46,7 @@ window.CircuitRuntime = (() => {
       "exec(compile(_shim_src, 'shim.py', 'exec'), _shim_mod.__dict__)",
     ].join("\n"));
     prog("正在加载完整元件库与求解器…");
-    const coreSrc = await (await fetch("core.py")).text();
+    const coreSrc = await fetchText("core.py");
     py.runPython('__name__ = "circuit_core"');
     py.runPython(coreSrc);
     fBoot = py.runPython("_shim_mod.web_boot");

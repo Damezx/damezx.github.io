@@ -20,6 +20,77 @@
 
   var rt = window.CircuitRuntime;
   window.__rt = rt;
+
+  /* ---- 系统「另存为 / 打开」对话框（File System Access API，Chrome / Edge） ----
+   * 网页不能直接调 Win32，但 Chrome 允许弹出真正的 Windows 系统文件对话框。
+   * Python 侧 shim.py 的 _web_fs_call("save"|"open") 调到这里，结果再用
+   * CircuitRuntime.evalPy 回调到 shim.web_file_cb / web_file_open。 */
+  var FS = {
+    lastHandle: null,
+    supported: function () {
+      return !!(window.isSecureContext && window.showSaveFilePicker && window.showOpenFilePicker);
+    },
+    callPy: function (code) {
+      try {
+        window.CircuitRuntime.evalPy(code);
+      } catch (e) {
+        window.__errs.push("FS.callPy: " + e);
+      }
+    },
+    q: function (s) { return JSON.stringify(String(s == null ? "" : s)); },
+    save: async function (name, content) {
+      var fileName = String(name || "电路存档.circuit");
+      try {
+        var w = null;
+        if (FS.lastHandle) {
+          try {
+            var p = await FS.lastHandle.queryPermission({ mode: "readwrite" });
+            if (p === "granted") w = await FS.lastHandle.createWritable();
+          } catch (e1) { w = null; }
+        }
+        if (!w) {
+          var h = await window.showSaveFilePicker({
+            suggestedName: fileName,
+            types: [{ description: "电路存档 (.circuit)", accept: { "application/json": [".circuit", ".json"] } }]
+          });
+          FS.lastHandle = h;
+          w = await h.createWritable();
+        }
+        await w.write(String(content));
+        await w.close();
+        FS.callPy("_shim_mod.web_file_cb('saved', " + FS.q(FS.lastHandle.name) + ")");
+      } catch (err) {
+        if (err && err.name === "AbortError") {
+          FS.callPy("_shim_mod.web_file_cb('canceled', '')");
+        } else if (err && (err.name === "NotAllowedError" || err.name === "SecurityError")) {
+          FS.callPy("_shim_mod.web_file_cb('unavailable', '')");
+        } else {
+          FS.callPy("_shim_mod.web_file_cb('failed', " + FS.q((err && err.message) || String(err)) + ")");
+        }
+      }
+    },
+    open: async function () {
+      try {
+        var arr = await window.showOpenFilePicker({
+          multiple: false,
+          types: [{ description: "电路存档 (.circuit)", accept: { "application/json": [".circuit", ".json"] } }]
+        });
+        var f = await arr[0].getFile();
+        var text = await f.text();
+        FS.lastHandle = null;
+        FS.callPy("_shim_mod.web_file_open(" + FS.q(text) + ", " + FS.q(f.name) + ")");
+      } catch (err) {
+        if (err && err.name === "AbortError") {
+          FS.callPy("_shim_mod.web_file_cb('canceled_open', '')");
+        } else if (err && (err.name === "NotAllowedError" || err.name === "SecurityError")) {
+          FS.callPy("_shim_mod.web_file_cb('unavailable_open', '')");
+        } else {
+          FS.callPy("_shim_mod.web_file_cb('failed_open', " + FS.q((err && err.message) || String(err)) + ")");
+        }
+      }
+    }
+  };
+  window.CircuitFS = FS;
   var meta = null;
   var queue = [];
   var mouseX = 0, mouseY = 0;

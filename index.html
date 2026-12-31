@@ -49,57 +49,69 @@
   var PARTS = ["CircuitSim_Setup_v2.51.5.part1.bin", "CircuitSim_Setup_v2.51.5.part2.bin"];
   var TOTAL = 29185120;
   var FILENAME = "电路模拟系统安装包_v2.51.5.exe";
+  /* 线路顺序：jsDelivr 国内节点最快，最后才回落到本站 GitHub Pages 源站 */
+  var BASES = [
+    "https://gcore.jsdelivr.net/gh/Damezx/damezx.github.io@main/",
+    "https://testingcf.jsdelivr.net/gh/Damezx/damezx.github.io@main/",
+    ""
+  ];
   var busy = false;
   function label(s) { txt.textContent = s; btn.title = s; }
   function reset(ms) {
     setTimeout(function () { busy = false; btn.classList.remove("busy"); label(LABEL); }, ms);
   }
+  function pct(n) { return Math.min(100, Math.floor(n / TOTAL * 100)); }
   btn.addEventListener("click", async function (e) {
     e.preventDefault();
     if (busy) return;
     busy = true;
     btn.classList.add("busy");
     label("正在下载… 0%");
-    try {
-      var blobs = [];
-      var got = 0;
-      for (var i = 0; i < PARTS.length; i++) {
-        var r = await fetch(PARTS[i], { cache: "force-cache" });
-        if (!r.ok) throw new Error("HTTP " + r.status);
-        if (r.body && r.body.getReader) {
-          var reader = r.body.getReader();
-          var chunks = [];
-          while (true) {
-            var x = await reader.read();
-            if (x.done) break;
-            chunks.push(x.value);
-            got += x.value.length;
-            label("正在下载… " + Math.min(100, Math.floor(got / TOTAL * 100)) + "%");
+    for (var b = 0; b < BASES.length; b++) {
+      try {
+        var blobs = [];
+        var got = 0;
+        for (var i = 0; i < PARTS.length; i++) {
+          var r = await fetch(BASES[b] + PARTS[i], { cache: "force-cache" });
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          if (r.body && r.body.getReader) {
+            var reader = r.body.getReader();
+            var chunks = [];
+            while (true) {
+              var x = await reader.read();
+              if (x.done) break;
+              chunks.push(x.value);
+              got += x.value.length;
+              label("正在下载… " + pct(got) + "%");
+            }
+            blobs.push(new Blob(chunks));
+          } else {
+            var ab = await r.arrayBuffer();
+            got += ab.byteLength;
+            label("正在下载… " + pct(got) + "%");
+            blobs.push(new Blob([ab]));
           }
-          blobs.push(new Blob(chunks));
-        } else {
-          var ab = await r.arrayBuffer();
-          got += ab.byteLength;
-          blobs.push(new Blob([ab]));
         }
+        var blob = new Blob(blobs, { type: "application/octet-stream" });
+        if (blob.size !== TOTAL) throw new Error("size " + blob.size);
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement("a");
+        a.href = url;
+        a.download = FILENAME;
+        a.style.display = "none";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 120000);
+        label("已开始下载，请在浏览器下载栏查看");
+        reset(6000);
+        return;
+      } catch (err) {
+        if (b + 1 < BASES.length) label("线路较慢，正在切换线路重试…");
       }
-      var blob = new Blob(blobs, { type: "application/octet-stream" });
-      if (blob.size !== TOTAL) throw new Error("size " + blob.size);
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement("a");
-      a.href = url;
-      a.download = FILENAME;
-      a.style.display = "none";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(function () { URL.revokeObjectURL(url); }, 120000);
-      label("已开始下载，请在浏览器下载栏查看");
-      reset(6000);
-    } catch (err) {
-      label("下载失败，请重试");
-      reset(3000);
     }
+    label("下载失败，请重试");
+    reset(3000);
   });
 })();
 </script>

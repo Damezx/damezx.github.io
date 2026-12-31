@@ -1127,6 +1127,170 @@ def web_meta():
     return json.dumps(keys, ensure_ascii=False)
 
 
+# ---------------------------------------------------------------------------
+# 系统「另存为 / 打开」对话框（Chrome / Edge 的 File System Access API）
+# 桌面版调的是 Windows 的 GetSaveFileNameW；网页里调不了 Win32，但 Chrome 允许
+# 网页请求浏览器弹出同一个 Windows 系统文件对话框，把用户选中的文件真写进硬盘。
+# JS 侧实现见 app.js 的 window.CircuitFS；不支持时自动退回窗口内自绘保存框。
+# ---------------------------------------------------------------------------
+_WEB_FILE = {"installed": False, "save_orig": None, "load_orig": None}
+
+
+def _web_fs_supported():
+    try:
+        import js
+        fs = getattr(js, "CircuitFS", None)
+        return bool(fs is not None and fs.supported())
+    except Exception:
+        return False
+
+
+def _web_fs_call(method, *args):
+    try:
+        import js
+        fs = getattr(js, "CircuitFS", None)
+        if fs is None or not bool(fs.supported()):
+            return False
+        fn = getattr(fs, method)
+        fn(*args)
+        return True
+    except Exception:
+        return False
+
+
+def _web_circuit_json(st):
+    return json.dumps({"components": st["comps"], "wires": st["wires"],
+                       "belts": st.get("belts", []),
+                       "level": st.get("level", 1)},
+                      ensure_ascii=False, indent=1)
+
+
+def _web_safe_name(name):
+    base = os.path.basename(str(name or "").replace("\\", "/")) or "电路存档.circuit"
+    out = []
+    for ch in base[:80]:
+        out.append("_" if (ch in '\\/:*?"<>|' or ord(ch) < 32) else ch)
+    base = "".join(out).strip(". ") or "电路存档.circuit"
+    if not base.lower().endswith((".circuit", ".json")):
+        base += ".circuit"
+    return base
+
+
+def _install_web_files(sim):
+    """在网页里把 core 的保存 / 读取换成「系统文件对话框」优先的版本。"""
+    if _WEB_FILE["installed"]:
+        return
+    _WEB_FILE["installed"] = True
+    _WEB_FILE["save_orig"] = getattr(sim, "save_circuit", None)
+    _WEB_FILE["load_orig"] = getattr(sim, "load_circuit", None)
+
+    def web_save_circuit(st=None):
+        if st is None:
+            st = _WEB_ST.get("st")
+        if st is None:
+            return False
+        st["recent_open"] = False
+        st["help"] = False
+        st["task_open"] = False
+        cur = st.get("current_file") or ""
+        # 虚拟盘（浏览器内存）里已有的存档：照桌面版直接覆盖，不弹框
+        if cur and not cur.startswith("/web/") and os.path.isfile(cur):
+            return _WEB_FILE["save_orig"](st)
+        if not _web_fs_supported():
+            return _WEB_FILE["save_orig"](st)
+        try:
+            data = _web_circuit_json(st)
+        except Exception:
+            return _WEB_FILE["save_orig"](st)
+        name = "电路存档.circuit"
+        if cur:
+            b = os.path.basename(cur)
+            if b and b not in (".", "/"):
+                name = b
+        _web_fs_call("save", name, data)
+        return True
+
+    def web_load_circuit(st=None):
+        if st is None:
+            st = _WEB_ST.get("st")
+        if st is None:
+            return False
+        st["recent_open"] = False
+        st["help"] = False
+        st["task_open"] = False
+        if not _web_fs_supported() or not _web_fs_call("open"):
+            return _WEB_FILE["load_orig"](st)
+        return True
+
+    sim.save_circuit = web_save_circuit
+    sim.load_circuit = web_load_circuit
+
+
+def web_file_cb(kind, name=""):
+    """app.js 的系统对话框回调：保存完成 / 取消 / 失败。"""
+    sim = _sim()
+    st = _WEB_ST.get("st")
+    if sim is None or st is None:
+        return
+    name = str(name or "")
+    try:
+        if kind == "saved":
+            st["current_file"] = "/web/" + (name or "电路存档.circuit")
+            st["last_dir"] = "/web"
+            sim.toast(st, "已保存：%s" % (name or "电路存档.circuit"), 2.5)
+        elif kind == "canceled":
+            sim.toast(st, "已取消保存", 1.2)
+        elif kind == "canceled_open":
+            sim.toast(st, "已取消", 1.2)
+        elif kind == "failed_open":
+            sim.toast(st, "打开失败：%s" % (name or "未知错误"), 3.5)
+        elif kind == "failed":
+            sim.toast(st, "保存失败：%s" % (name or "未知错误"), 3.0)
+        elif kind == "unavailable":
+            sim.toast(st, "系统另存为窗口没能打开，已改用窗口内保存框", 2.6)
+            orig = _WEB_FILE.get("save_orig")
+            if orig:
+                orig(st)
+        elif kind == "unavailable_open":
+            sim.toast(st, "系统打开窗口没能打开，已改用窗口内读取框", 2.4)
+            orig = _WEB_FILE.get("load_orig")
+            if orig:
+                orig(st)
+    except Exception:
+        pass
+
+
+def web_file_open(text, name=""):
+    """app.js 的系统「打开」对话框选好文件后，把内容交回来走桌面版 read_circuit。"""
+    sim = _sim()
+    st = _WEB_ST.get("st")
+    if sim is None or st is None:
+        return
+    base = _web_safe_name(name)
+    tmp = "/tmp/" + base
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(str(text or ""))
+        ok = sim.read_circuit(st, tmp)
+    except Exception as exc:
+        ok = False
+        try:
+            sim.toast(st, "打开失败：%s" % exc, 3.5)
+        except Exception:
+            pass
+    try:
+        sim.drop_recent(tmp)
+    except Exception:
+        pass
+    if ok:
+        st["current_file"] = "/web/" + base
+        st["last_dir"] = "/web"
+    try:
+        os.remove(tmp)
+    except Exception:
+        pass
+
+
 def web_boot(w, h, code):
     sim = _sim()
     global _SCREEN, _W, _H
@@ -1144,6 +1308,10 @@ def web_boot(w, h, code):
     except Exception:
         pass
     _WEB_ST["st"] = st
+    try:
+        _install_web_files(sim)
+    except Exception:
+        pass
     if code:
         try:
             web_decode(code, "")
