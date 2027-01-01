@@ -16,20 +16,26 @@
   #loading .big { font-size: 20px; font-weight: 700; color: #56a0ff; letter-spacing: 1px; }
   #loading .sub { color: #8b98a9; font-size: 13px; }
   #err { color: #ff7b72; white-space: pre-wrap; max-width: 80vw; font-size: 12px; }
-  #winDl { position: fixed; right: 14px; bottom: 70px; z-index: 20; display: inline-flex; align-items: center;
+  .dlbtn { position: fixed; right: 14px; z-index: 20; display: inline-flex; align-items: center;
     gap: 6px; padding: 7px 13px; border-radius: 999px; cursor: pointer; user-select: none;
     background: #1b2534; color: #dfe8f5; border: 1px solid #3c5a86; box-shadow: 0 3px 10px rgba(0,0,0,.45);
     font: 12px/1.2 "Microsoft YaHei", "PingFang SC", sans-serif; text-decoration: none; white-space: nowrap; }
-  #winDl:hover { background: #24344a; border-color: #5a8fd6; color: #fff; }
-  #winDl:active { transform: translateY(1px); }
-  #winDl.busy { cursor: progress; color: #9fd0ff; }
-  #winDl svg { flex: 0 0 auto; }
+  .dlbtn:hover { background: #24344a; border-color: #5a8fd6; color: #fff; }
+  .dlbtn:active { transform: translateY(1px); }
+  .dlbtn.busy { cursor: progress; color: #9fd0ff; }
+  .dlbtn svg { flex: 0 0 auto; }
+  #macDl { bottom: 108px; }
+  #winDl { bottom: 70px; }
 </style>
 </head>
 <body>
 <div id="wrap"><canvas id="screen" tabindex="0"></canvas></div>
 <textarea id="ime" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
-<a id="winDl" href="#" title="下载 Windows 64 位安装包（约 28 MB）">
+<a id="macDl" class="dlbtn" href="#" title="下载 Mac 一键运行包（含完整程序与启动脚本，约 0.55 MB）">
+  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8"/><path d="M4.5 7.2 8 10.7l3.5-3.5"/><path d="M2.5 13.5h11"/></svg>
+  <span id="macDlTxt">下载 Mac 版本</span>
+</a>
+<a id="winDl" class="dlbtn" href="#" title="下载 Windows 64 位安装包（约 28 MB）">
   <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8"/><path d="M4.5 7.2 8 10.7l3.5-3.5"/><path d="M2.5 13.5h11"/></svg>
   <span id="winDlTxt">下载 Windows 64位</span>
 </a>
@@ -39,80 +45,92 @@
 <script src="py_runtime.js"></script>
 <script src="app.js"></script>
 <script>
-/* 「下载 Windows 64位」按钮：把仓库里两段分片取回拼成完整的安装包，再触发浏览器下载 */
+/* 「下载 Mac 版本」/「下载 Windows 64位」：走国内 CDN 镜像，流式显示进度，分片自动拼接 */
 (function () {
   "use strict";
-  var btn = document.getElementById("winDl");
-  var txt = document.getElementById("winDlTxt");
-  if (!btn || !txt) return;
-  var LABEL = "下载 Windows 64位";
-  var PARTS = ["CircuitSim_Setup_v2.52.0.part1.bin", "CircuitSim_Setup_v2.52.0.part2.bin"];
-  var TOTAL = 29203494;
-  var FILENAME = "电路模拟系统安装包_v2.52.0.exe";
   /* 线路顺序：jsDelivr 国内节点最快，最后才回落到本站 GitHub Pages 源站 */
   var BASES = [
     "https://gcore.jsdelivr.net/gh/Damezx/damezx.github.io@main/",
     "https://testingcf.jsdelivr.net/gh/Damezx/damezx.github.io@main/",
     ""
   ];
-  var busy = false;
-  function label(s) { txt.textContent = s; btn.title = s; }
-  function reset(ms) {
-    setTimeout(function () { busy = false; btn.classList.remove("busy"); label(LABEL); }, ms);
-  }
-  function pct(n) { return Math.min(100, Math.floor(n / TOTAL * 100)); }
-  btn.addEventListener("click", async function (e) {
-    e.preventDefault();
-    if (busy) return;
-    busy = true;
-    btn.classList.add("busy");
-    label("正在下载… 0%");
-    for (var b = 0; b < BASES.length; b++) {
-      try {
-        var blobs = [];
-        var got = 0;
-        for (var i = 0; i < PARTS.length; i++) {
-          var r = await fetch(BASES[b] + PARTS[i], { cache: "force-cache" });
-          if (!r.ok) throw new Error("HTTP " + r.status);
-          if (r.body && r.body.getReader) {
-            var reader = r.body.getReader();
-            var chunks = [];
-            while (true) {
-              var x = await reader.read();
-              if (x.done) break;
-              chunks.push(x.value);
-              got += x.value.length;
-              label("正在下载… " + pct(got) + "%");
-            }
-            blobs.push(new Blob(chunks));
-          } else {
-            var ab = await r.arrayBuffer();
-            got += ab.byteLength;
-            label("正在下载… " + pct(got) + "%");
-            blobs.push(new Blob([ab]));
-          }
-        }
-        var blob = new Blob(blobs, { type: "application/octet-stream" });
-        if (blob.size !== TOTAL) throw new Error("size " + blob.size);
-        var url = URL.createObjectURL(blob);
-        var a = document.createElement("a");
-        a.href = url;
-        a.download = FILENAME;
-        a.style.display = "none";
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 120000);
-        label("已开始下载，请在浏览器下载栏查看");
-        reset(6000);
-        return;
-      } catch (err) {
-        if (b + 1 < BASES.length) label("线路较慢，正在切换线路重试…");
-      }
+  var CFG = {
+    mac: {
+      btn: "macDl", txt: "macDlTxt", label: "下载 Mac 版本",
+      parts: ["CircuitSim_Mac_v2.52.0.zip"], total: 551593,
+      filename: "电路模拟系统_Mac_v2.52.0.zip"
+    },
+    win: {
+      btn: "winDl", txt: "winDlTxt", label: "下载 Windows 64位",
+      parts: ["CircuitSim_Setup_v2.52.0.part1.bin", "CircuitSim_Setup_v2.52.0.part2.bin"],
+      total: 29203494, filename: "电路模拟系统安装包_v2.52.0.exe"
     }
-    label("下载失败，请重试");
-    reset(3000);
-  });
+  };
+  function bind(cfg) {
+    var btn = document.getElementById(cfg.btn);
+    var txt = document.getElementById(cfg.txt);
+    if (!btn || !txt) return;
+    var busy = false;
+    function label(s) { txt.textContent = s; btn.title = s; }
+    function reset(ms) {
+      setTimeout(function () { busy = false; btn.classList.remove("busy"); label(cfg.label); }, ms);
+    }
+    function pct(n) { return Math.min(100, Math.floor(n / cfg.total * 100)); }
+    btn.addEventListener("click", async function (e) {
+      e.preventDefault();
+      if (busy) return;
+      busy = true;
+      btn.classList.add("busy");
+      label("正在下载… 0%");
+      for (var b = 0; b < BASES.length; b++) {
+        try {
+          var blobs = [];
+          var got = 0;
+          for (var i = 0; i < cfg.parts.length; i++) {
+            var r = await fetch(BASES[b] + encodeURIComponent(cfg.parts[i]), { cache: "force-cache" });
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            if (r.body && r.body.getReader) {
+              var reader = r.body.getReader();
+              var chunks = [];
+              while (true) {
+                var x = await reader.read();
+                if (x.done) break;
+                chunks.push(x.value);
+                got += x.value.length;
+                label("正在下载… " + pct(got) + "%");
+              }
+              blobs.push(new Blob(chunks));
+            } else {
+              var ab = await r.arrayBuffer();
+              got += ab.byteLength;
+              label("正在下载… " + pct(got) + "%");
+              blobs.push(new Blob([ab]));
+            }
+          }
+          var blob = new Blob(blobs, { type: "application/octet-stream" });
+          if (blob.size !== cfg.total) throw new Error("size " + blob.size);
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement("a");
+          a.href = url;
+          a.download = cfg.filename;
+          a.style.display = "none";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(function () { URL.revokeObjectURL(url); }, 120000);
+          label("已开始下载，请在浏览器下载栏查看");
+          reset(6000);
+          return;
+        } catch (err) {
+          if (b + 1 < BASES.length) label("线路较慢，正在切换线路重试…");
+        }
+      }
+      label("下载失败，请重试");
+      reset(3000);
+    });
+  }
+  bind(CFG.mac);
+  bind(CFG.win);
 })();
 </script>
 </body>
