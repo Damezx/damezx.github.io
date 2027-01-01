@@ -26,12 +26,32 @@
   .dlbtn svg { flex: 0 0 auto; }
   #macDl { bottom: 108px; }
   #winDl { bottom: 70px; }
+  #macInfo { position: fixed; right: 14px; bottom: 150px; width: 356px; max-width: calc(100vw - 28px);
+    z-index: 30; background: #182231; color: #dfe8f5; border: 1px solid #3c5a86; border-radius: 12px;
+    box-shadow: 0 10px 34px rgba(0,0,0,.6); overflow: hidden;
+    font: 12px/1.6 "Microsoft YaHei", "PingFang SC", sans-serif; }
+  #macInfo[hidden] { display: none; }
+  #macInfo .mi_head { display: flex; align-items: center; justify-content: space-between;
+    padding: 9px 12px; background: #202f45; border-bottom: 1px solid #334b6d; font-size: 13px; }
+  #macInfo .mi_x { cursor: pointer; color: #9bb2cf; font-size: 18px; line-height: 1; padding: 0 2px; }
+  #macInfo .mi_x:hover { color: #fff; }
+  #macInfo .mi_body { padding: 10px 13px 12px; max-height: 62vh; overflow: auto; }
+  #macInfo .mi_pick { background: #22354e; border: 1px solid #3d6392; border-radius: 8px;
+    padding: 7px 9px; margin-bottom: 9px; color: #cfe6ff; }
+  #macInfo ol { margin: 4px 0 9px; padding-left: 20px; }
+  #macInfo li { margin: 4px 0; }
+  #macInfo .mi_ok { color: #9be2b4; margin: 6px 0; }
+  #macInfo .mi_warn { color: #ffcf8d; margin: 6px 0; }
+  #macInfo .mi_alt { margin-top: 9px; padding-top: 8px; border-top: 1px solid #334b6d; }
+  #macInfo .mi_link { color: #8cc4ff; text-decoration: underline; cursor: pointer; }
+  #macInfo .mi_link:hover { color: #c2e1ff; }
+  #macInfo b { color: #fff; }
 </style>
 </head>
 <body>
 <div id="wrap"><canvas id="screen" tabindex="0"></canvas></div>
 <textarea id="ime" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
-<a id="macDl" class="dlbtn" href="#" title="下载 Mac 一键运行包（含完整程序与启动脚本，约 0.55 MB）">
+<a id="macDl" class="dlbtn" href="#" title="下载 Mac 应用（.dmg，含安装与兼容说明）">
   <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8"/><path d="M4.5 7.2 8 10.7l3.5-3.5"/><path d="M2.5 13.5h11"/></svg>
   <span id="macDlTxt">下载 Mac 版本</span>
 </a>
@@ -39,6 +59,19 @@
   <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8"/><path d="M4.5 7.2 8 10.7l3.5-3.5"/><path d="M2.5 13.5h11"/></svg>
   <span id="winDlTxt">下载 Windows 64位</span>
 </a>
+<div id="macInfo" hidden>
+  <div class="mi_head"><span>Mac 版 · 下载与安装说明</span><span id="miClose" class="mi_x" title="关闭">×</span></div>
+  <div class="mi_body">
+    <div class="mi_pick" id="miPick"></div>
+    <ol>
+      <li>双击下载的 <b>.dmg</b>，把「电路模拟系统」拖进「应用程序」。</li>
+      <li>首次打开若提示「无法验证开发者」：按住 <b>Control</b> 单击图标 → <b>打开</b>；或在「系统设置 → 隐私与安全性」点 <b>仍要打开</b>。</li>
+    </ol>
+    <div class="mi_ok">Mac 版已适配：原生打开/保存文件窗口、苹方中文字体、应用图标。</div>
+    <div class="mi_warn">仅 Windows 可用：.circuit 文件双击关联（Mac 上「设置 → 关联设置」的开关不会生效，属正常现象）、Windows 任务栏贴合；其余仿真功能一致。不想安装可直接使用本网页版（保存/打开同样调用浏览器自带的文件窗口）。</div>
+    <div class="mi_alt" id="miAlt"></div>
+  </div>
+</div>
 <div id="loading"><div class="big">电路建模模拟器</div><div class="sub" id="loadtxt">正在启动…</div><div id="err"></div></div>
 <script src="https://gcore.jsdelivr.net/pyodide/v0.27.5/full/pyodide.js"></script>
 <script src="renderer.js"></script>
@@ -54,56 +87,58 @@
     "https://testingcf.jsdelivr.net/gh/Damezx/damezx.github.io@main/",
     ""
   ];
-  var CFG = {
-    mac: {
-      btn: "macDl", txt: "macDlTxt", label: "下载 Mac 版本",
-      parts: ["CircuitSim_Mac_v2.52.0.zip"], total: 551593,
-      filename: "电路模拟系统_Mac_v2.52.0.zip"
-    },
-    win: {
-      btn: "winDl", txt: "winDlTxt", label: "下载 Windows 64位",
-      parts: ["CircuitSim_Setup_v2.52.0.part1.bin", "CircuitSim_Setup_v2.52.0.part2.bin"],
-      total: 29203494, filename: "电路模拟系统安装包_v2.52.0.exe"
-    }
+  /* MAC_BUILD 在 macOS 云端打包完成后填入实际分片与总字节数 */
+  var MAC_BUILD = {
+    apple: { label: "Apple 芯片版（M1 / M2 / M3 / M4）", parts: [], total: 0,
+             filename: "电路模拟系统_Mac_v2.52.0_Apple芯片.dmg" },
+    intel: { label: "Intel 芯片版（也可用 Rosetta 2 在 Apple 芯片运行）",
+             parts: ["CircuitSim_Mac_v2.52.0_Intel.part1.bin", "CircuitSim_Mac_v2.52.0_Intel.part2.bin", "CircuitSim_Mac_v2.52.0_Intel.part3.bin"],
+             total: 25266134, filename: "电路模拟系统_Mac_v2.52.0_Intel芯片.dmg" }
   };
-  function bind(cfg) {
-    var btn = document.getElementById(cfg.btn);
-    var txt = document.getElementById(cfg.txt);
-    if (!btn || !txt) return;
-    var busy = false;
-    function label(s) { txt.textContent = s; btn.title = s; }
-    function reset(ms) {
-      setTimeout(function () { busy = false; btn.classList.remove("busy"); label(cfg.label); }, ms);
-    }
-    function pct(n) { return Math.min(100, Math.floor(n / cfg.total * 100)); }
-    btn.addEventListener("click", async function (e) {
-      e.preventDefault();
-      if (busy) return;
-      busy = true;
-      btn.classList.add("busy");
-      label("正在下载… 0%");
+  var WIN_CFG = {
+    btn: "winDl", txt: "winDlTxt", label: "下载 Windows 64位",
+    parts: ["CircuitSim_Setup_v2.52.0.part1.bin", "CircuitSim_Setup_v2.52.0.part2.bin"],
+    total: 29203494, filename: "电路模拟系统安装包_v2.52.0.exe"
+  };
+  var busy = false;
+  function label(s) {
+    var t = document.getElementById("winDlTxt");
+    if (t) t.textContent = s;
+    var b = document.getElementById("winDl");
+    if (b) b.title = s;
+  }
+  function reset(ms) {
+    setTimeout(function () { busy = false; document.getElementById("winDl").classList.remove("busy"); label(WIN_CFG.label); }, ms);
+  }
+  function download(cfg, txtEl, btnEl, baseLabel) {
+    if (busy) return;
+    busy = true;
+    btnEl.classList.add("busy");
+    txtEl.textContent = "正在下载… 0%";
+    btnEl.title = "正在下载… 0%";
+    (async function () {
       for (var b = 0; b < BASES.length; b++) {
         try {
-          var blobs = [];
-          var got = 0;
+          var blobs = [], got = 0;
           for (var i = 0; i < cfg.parts.length; i++) {
             var r = await fetch(BASES[b] + encodeURIComponent(cfg.parts[i]), { cache: "force-cache" });
             if (!r.ok) throw new Error("HTTP " + r.status);
             if (r.body && r.body.getReader) {
-              var reader = r.body.getReader();
-              var chunks = [];
+              var reader = r.body.getReader(), chunks = [];
               while (true) {
                 var x = await reader.read();
                 if (x.done) break;
                 chunks.push(x.value);
                 got += x.value.length;
-                label("正在下载… " + pct(got) + "%");
+                var s1 = "正在下载… " + Math.min(100, Math.floor(got / cfg.total * 100)) + "%";
+                txtEl.textContent = s1; btnEl.title = s1;
               }
               blobs.push(new Blob(chunks));
             } else {
               var ab = await r.arrayBuffer();
               got += ab.byteLength;
-              label("正在下载… " + pct(got) + "%");
+              var s2 = "正在下载… " + Math.min(100, Math.floor(got / cfg.total * 100)) + "%";
+              txtEl.textContent = s2; btnEl.title = s2;
               blobs.push(new Blob([ab]));
             }
           }
@@ -111,26 +146,75 @@
           if (blob.size !== cfg.total) throw new Error("size " + blob.size);
           var url = URL.createObjectURL(blob);
           var a = document.createElement("a");
-          a.href = url;
-          a.download = cfg.filename;
-          a.style.display = "none";
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
+          a.href = url; a.download = cfg.filename; a.style.display = "none";
+          document.body.appendChild(a); a.click(); a.remove();
           setTimeout(function () { URL.revokeObjectURL(url); }, 120000);
-          label("已开始下载，请在浏览器下载栏查看");
-          reset(6000);
+          var doneMsg = "已开始下载，请在浏览器下载栏查看";
+          txtEl.textContent = doneMsg; btnEl.title = doneMsg;
+          setTimeout(function () { busy = false; btnEl.classList.remove("busy"); txtEl.textContent = baseLabel; btnEl.title = baseLabel; }, 6000);
           return;
         } catch (err) {
-          if (b + 1 < BASES.length) label("线路较慢，正在切换线路重试…");
+          if (b + 1 < BASES.length) { txtEl.textContent = "线路较慢，正在切换线路重试…"; }
         }
       }
-      label("下载失败，请重试");
-      reset(3000);
-    });
+      var fail = "下载失败，请重试";
+      txtEl.textContent = fail; btnEl.title = fail;
+      setTimeout(function () { busy = false; btnEl.classList.remove("busy"); txtEl.textContent = baseLabel; btnEl.title = baseLabel; }, 3000);
+    })();
   }
-  bind(CFG.mac);
-  bind(CFG.win);
+  document.getElementById("winDl").addEventListener("click", function (e) {
+    e.preventDefault();
+    download(WIN_CFG, document.getElementById("winDlTxt"), document.getElementById("winDl"), WIN_CFG.label);
+  });
+
+  /* Mac 专属：自动识别芯片架构、弹出安装与兼容说明、允许手动改下另一架构 */
+  var macInfo = document.getElementById("macInfo");
+  var macBtn = document.getElementById("macDl");
+  var macTxt = document.getElementById("macDlTxt");
+  var curArch = "intel";
+  document.getElementById("miClose").addEventListener("click", function () { macInfo.hidden = true; });
+  async function detectArch() {
+    if (!MAC_BUILD.apple.parts.length) return "intel";
+    try {
+      if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+        var d = await navigator.userAgentData.getHighEntropyValues(["architecture"]);
+        var a = ((d && d.architecture) || "").toLowerCase();
+        if (a.indexOf("arm") >= 0) return "apple";
+        if (a.indexOf("x86") >= 0 || a.indexOf("intel") >= 0) return "intel";
+      }
+    } catch (e) {}
+    return "intel";
+  }
+  function showMacInfo(arch) {
+    var cfg = MAC_BUILD[arch], other = arch === "apple" ? "intel" : "apple";
+    document.getElementById("miPick").innerHTML =
+      "当前下载：<b>" + cfg.label + "</b>（" + Math.round(cfg.total / 1048576) + " MB，.dmg 磁盘镜像）";
+    document.getElementById("miAlt").innerHTML = MAC_BUILD[other].parts.length
+      ? '<span class="mi_link" id="miSwitch">改下 ' + MAC_BUILD[other].label + "</span>"
+      : "";
+    if (MAC_BUILD[other].parts.length) {
+      document.getElementById("miSwitch").addEventListener("click", function () {
+        startMac(other);
+      });
+    }
+    macInfo.hidden = false;
+  }
+  function startMac(arch) {
+    curArch = arch;
+    var cfg = MAC_BUILD[arch];
+    if (!cfg.parts.length) {
+      macTxt.textContent = "Mac 版正在打包，请稍后再试";
+      setTimeout(function () { macTxt.textContent = "下载 Mac 版本"; }, 4000);
+      return;
+    }
+    showMacInfo(arch);
+    download(cfg, macTxt, macBtn, "下载 Mac 版本");
+  }
+  macBtn.addEventListener("click", async function (e) {
+    e.preventDefault();
+    if (busy) return;
+    startMac(await detectArch());
+  });
 })();
 </script>
 </body>
