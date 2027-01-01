@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-电路建模模拟器 v2.51.5（编程百科 + 标准编译器：map/vector/cout · 隐藏元件：数字万用表 · 本机申诉 · 元件数自动统计 · 可拖动设置 + 真实新窗口）
+电路建模模拟器 v2.52.0（编程百科 + 标准编译器：map/vector/cout · 隐藏元件：数字万用表 · 本机申诉 · 元件数自动统计 · 可拖动设置 + 真实新窗口 · 界面提示小字：账号管理说明 / 网页版声音提示）
 
 功能：
   · 15 大类、全量元件库（数量由 CATALOG 现算，加元件不用改任何数字）：参数变体 + 开发板/模块 + 2000 款 DIP 芯片（74/4000/模拟/电源）
@@ -13696,6 +13696,10 @@ def new_state():
         # v2.51.5：右键菜单（删除 / 复制 / 粘贴）与「虚拟剪贴板」里的元件
         "ctx_menu": None, "clip_comp": None,
         "view": {"cx": None, "cy": None, "zoom": 1.0},   # 无限画布：相机 + 缩放
+        # v2.52.0：Ctrl+. 调速面板状态 / 滑块拖动 / 输入框文字与提示
+        "speed_panel": False, "_spd_drag": None, "_spd_focus": False,
+        "_spd_text": "", "_spd_msg": "", "_spd_box": None,
+        "_spd_track": None, "_spd_input": None, "_spd_close": None,
         "pan_drag": None, "_dial_drag": None,
         "_zoom_rects": [],
         "wire_start": None, "wire_pos": None,
@@ -13776,6 +13780,7 @@ def cancel_interaction(st):
     st["wire_pos"] = None
     st["pan_drag"] = None
     st["_dial_drag"] = None
+    st["_spd_drag"] = None
     st["_con_focus"] = False
     st["input"] = None
     st["sel"] = None
@@ -15183,6 +15188,14 @@ def account_button(w):
 # ----------------------------------------------------------------------------
 # 绘制
 # ----------------------------------------------------------------------------
+# ---- v2.52.0：两行界面提示小字（红色）----
+# ① 账号管理弹窗标题右侧：账号系统只是记录等级，不是真正的登录；装置只面向儿童。
+ACCT_NOTE_TEXT = "账号管理并非传统意义上的登录，而是用于记录等级 · 本装置仅适用于儿童"
+# ② 顶栏空档（放不下时改画到底部状态栏正中）：提醒网页版声音可能播不出来。
+SOUND_HINT_TEXT = "网页版内声音可能无法播放"
+HINT_RED = (255, 128, 128)
+
+
 def draw_topbar(screen, st, w):
     pygame.draw.rect(screen, (25, 28, 35), (0, 0, w, 52))
     pygame.draw.line(screen, LINE, (0, 51), (w, 51))
@@ -15193,7 +15206,17 @@ def draw_topbar(screen, st, w):
     # 账号按钮：左上角；蓝边=已锁定账号，灰边=游客（进度不保存）
     ab = account_button(w)
     if w >= 1500:                 # 宽屏才在账号按钮右边显示版本号，窄屏让位给按钮
-        text(screen, "v2.51.5", (ab.right + 8, 28), 12, SUB, False, "midleft")
+        text(screen, "v2.52.0", (ab.right + 8, 28), 12, SUB, False, "midleft")
+    # v2.52.0：声音提示小字。顶栏在「版本号/账号按钮」和右侧按钮之间有足够空档才画这里，
+    # 不够宽就交给 draw_status 画在底部状态栏正中（见下），保证任何窗口宽度都看得见。
+    _hb = top_buttons(w)
+    _hx0 = (ab.right + 8 + text_w("v2.52.0", 12, False) + 14) if w >= 1500 else (ab.right + 14)
+    _hx1 = (min(r.x for _, _, r in _hb) - 10) if _hb else (w - 20)
+    _hw = text_w(SOUND_HINT_TEXT, 11, False)
+    st["_sound_hint_where"] = None
+    if _hx1 - _hx0 >= _hw:
+        text(screen, SOUND_HINT_TEXT, ((_hx0 + _hx1) // 2, 26), 11, HINT_RED, False, "center")
+        st["_sound_hint_where"] = "top"
     acct = st.get("account")
     hov_a = ab.collidepoint(mouse)
     pygame.draw.rect(screen, (58, 72, 96) if hov_a else (40, 48, 62), ab, border_radius=6)
@@ -15697,6 +15720,265 @@ def zoom_reset(st, r):
     v["zoom"] = 1.0
     v["cx"], v["cy"] = float(r.centerx), float(r.centery)
     toast(st, "画布已复位（100%，居中）", 1.2)
+
+
+def fit_view(st, r):
+    """v2.52.0：Home 键「适应屏幕」——把所有元件框进画布可见区并居中。"""
+    comps = st.get("comps") or []
+    v = view_of(st, r)
+    if not comps:
+        v["zoom"] = 1.0
+        v["cx"], v["cy"] = float(r.centerx), float(r.centery)
+        toast(st, "画布已复位（100%，居中）", 1.2)
+        return v["zoom"]
+    xs = [float(c.get("x", 0.0)) for c in comps]
+    ys = [float(c.get("y", 0.0)) for c in comps]
+    minx, maxx = min(xs) - 100.0, max(xs) + 100.0
+    miny, maxy = min(ys) - 100.0, max(ys) + 100.0
+    w = max(1.0, maxx - minx)
+    h = max(1.0, maxy - miny)
+    z = min(r.width / w, r.height / h)
+    z = max(0.2, min(3.0, z))
+    v["zoom"] = z
+    v["cx"] = (minx + maxx) / 2.0
+    v["cy"] = (miny + maxy) / 2.0
+    toast(st, "已适应屏幕：%d%%（%d 个元件）" % (int(round(z * 100)), len(comps)), 1.4)
+    return z
+
+
+# ---- v2.52.0：Ctrl+. 模拟调速面板（0~1000 滑块 + 数值输入框） ----
+SPEED_VAL_MAX = 1000
+SPEED_VAL_PER_X = 250.0        # 250 = 1.0× 正常；1000 = 4.0× 最快；0 = 暂停推进
+SPEED_PANEL_W, SPEED_PANEL_H = 470, 170
+
+
+def speed_value_of(st):
+    """当前仿真速度换算成面板刻度 0~1000。"""
+    x = float(st.get("sim_speed", 1.0))
+    return int(round(max(0.0, min(4.0, x)) * SPEED_VAL_PER_X))
+
+
+def set_speed_value(st, val, save=False):
+    """设置面板刻度（0~1000）；同步回 st['sim_speed']，需要时写入偏好。"""
+    try:
+        v = int(round(float(val)))
+    except (TypeError, ValueError):
+        v = 250
+    v = max(0, min(SPEED_VAL_MAX, v))
+    st["sim_speed"] = v / SPEED_VAL_PER_X
+    st["_speed_acc"] = 0.0
+    if save:
+        PREFS["sim_speed"] = st["sim_speed"]
+        try:
+            save_prefs()
+        except Exception:
+            pass
+    return v
+
+
+def _spd_digit_ch(key):
+    if pygame.K_0 <= key <= pygame.K_9:
+        return chr(ord("0") + key - pygame.K_0)
+    if pygame.K_KP1 <= key <= pygame.K_KP9:
+        return chr(ord("1") + key - pygame.K_KP1)
+    if key == pygame.K_KP0:
+        return "0"
+    return None
+
+
+def _speed_desc(v):
+    mult = v / SPEED_VAL_PER_X
+    if v <= 0:
+        return "暂停推进（不消耗仿真时间）"
+    if abs(mult - 1.0) < 0.02:
+        return "正常速度 1.00×"
+    if mult < 1.0:
+        return "减速 %.2f×" % mult
+    if mult >= 3.99:
+        return "最快 4.00×"
+    return "加速 %.2f×" % mult
+
+
+def _spd_apply_text(st, live=False):
+    """把面板输入框里的文字应用为速度；live=True 时仅当数值合法就即时生效。"""
+    raw = (st.get("_spd_text") or "").strip()
+    if not raw:
+        if not live:
+            st["_spd_msg"] = "请输入 0~1000 的数字"
+        return False
+    try:
+        v = float(raw)
+    except ValueError:
+        if not live:
+            st["_spd_msg"] = "只能输入数字（0~1000）"
+        return False
+    if live:
+        if 0 <= v <= SPEED_VAL_MAX:
+            set_speed_value(st, v, save=False)
+            st["_spd_msg"] = ""
+            return True
+        st["_spd_msg"] = "超出 0~1000，回车自动限幅"
+        return False
+    clamped = v < 0 or v > SPEED_VAL_MAX
+    nv = set_speed_value(st, v, save=True)
+    st["_spd_text"] = str(nv)
+    st["_spd_msg"] = ("已限制为 %d（范围 0~1000）" % nv) if clamped else ("已设为 %d" % nv)
+    return True
+
+
+def _spd_save_pref(st):
+    """把当前 sim_speed 写回偏好（与设置页「仿真速度」共用同一字段）。"""
+    PREFS["sim_speed"] = float(st.get("sim_speed", 1.0))
+    try:
+        save_prefs()
+    except Exception:
+        pass
+
+
+def _spd_set_from_x(st, mx):
+    tr = st.get("_spd_track")
+    if not tr:
+        return
+    frac = max(0.0, min(1.0, (mx - tr.x) / float(max(1, tr.w))))
+    nv = set_speed_value(st, int(round(frac * SPEED_VAL_MAX)), save=False)
+    st["_spd_text"] = str(nv)
+    st["_spd_msg"] = ""
+
+
+def speed_panel_rect(w, h):
+    W, H = SPEED_PANEL_W, SPEED_PANEL_H
+    x = max(8, (w - W) // 2)
+    y = max(60, min(int(h * 0.16), h - H - 40))
+    return pygame.Rect(x, y, W, H)
+
+
+def draw_speed_panel(screen, st, w, h):
+    """Ctrl+. 浮出的调速面板：顶部数值输入框、滑块 0~1000、关闭按钮。"""
+    if not st.get("speed_panel"):
+        st["_spd_box"] = None
+        return
+    mouse = pygame.mouse.get_pos()
+    box = speed_panel_rect(w, h)
+    st["_spd_box"] = box
+    try:
+        sh = pygame.Surface((box.w, box.h), pygame.SRCALPHA)
+        pygame.draw.rect(sh, (0, 0, 0, 96), sh.get_rect(), border_radius=14)
+        screen.blit(sh, (box.x, box.y + 6))
+    except Exception:
+        pass
+    pygame.draw.rect(screen, (28, 32, 42), box, border_radius=14)
+    pygame.draw.rect(screen, (82, 96, 122), box, 1, border_radius=14)
+    text(screen, "模拟速度", (box.x + 20, box.y + 24), 16, TEXT, True, "midleft")
+    text(screen, "Ctrl+. 开关 · 输入 0~1000 回车 · 拖动滑块", (box.x + 104, box.y + 24), 11, SUB, False, "midleft")
+    cb = pygame.Rect(box.right - 38, box.y + 10, 28, 28)
+    st["_spd_close"] = cb
+    hovc = cb.collidepoint(mouse)
+    pygame.draw.rect(screen, (66, 48, 54) if hovc else (38, 42, 54), cb, border_radius=7)
+    text(screen, "×", cb.center, 17, (236, 176, 176) if hovc else SUB, True, "center")
+
+    cur = st.get("_spd_text")
+    if cur is None:
+        cur = str(speed_value_of(st))
+    ib = pygame.Rect(box.x + 20, box.y + 44, 112, 38)
+    st["_spd_input"] = ib
+    active = bool(st.get("_spd_focus"))
+    pygame.draw.rect(screen, (15, 19, 27), ib, border_radius=8)
+    pygame.draw.rect(screen, (120, 168, 255) if active else (74, 84, 104), ib, 2 if active else 1, border_radius=8)
+    text(screen, cur, (ib.x + 10, ib.centery), 19, TEXT, True, "midleft")
+    if active:
+        tw = text_w(cur or "", 19, True)
+        pygame.draw.line(screen, (170, 200, 255),
+                         (ib.x + 10 + tw + 2, ib.y + 9), (ib.x + 10 + tw + 2, ib.bottom - 9), 2)
+    v_now = speed_value_of(st)
+    text(screen, "当前 %d 档  ·  %s" % (v_now, _speed_desc(v_now)),
+         (box.x + 148, ib.centery), 13, (198, 214, 232), False, "midleft")
+
+    tr = pygame.Rect(box.x + 24, box.y + 110, box.w - 48, 6)
+    st["_spd_track"] = tr
+    pygame.draw.rect(screen, (52, 58, 74), tr, border_radius=3)
+    frac = v_now / float(SPEED_VAL_MAX)
+    if frac > 0:
+        pygame.draw.rect(screen, (90, 140, 235),
+                         pygame.Rect(tr.x, tr.y, max(2, int(tr.w * frac)), tr.h), border_radius=3)
+    kx = tr.x + int(round(tr.w * frac))
+    ky = tr.centery
+    hovk = st.get("_spd_drag") or tr.inflate(0, 24).collidepoint(mouse)
+    pygame.draw.circle(screen, (26, 34, 52), (kx, ky), 12)
+    pygame.draw.circle(screen, (242, 247, 255) if hovk else (176, 202, 240), (kx, ky), 9)
+    for vv, lab in ((0, "0"), (250, "250"), (500, "500"), (750, "750"), (1000, "1000")):
+        xx = tr.x + int(round(tr.w * vv / 1000.0))
+        text(screen, lab, (xx, tr.bottom + 15), 10, SUB, False, "center")
+    msg = st.get("_spd_msg") or ""
+    if msg:
+        text(screen, msg, (box.x + 22, box.bottom - 20), 11, (255, 214, 130), False, "midleft")
+    else:
+        text(screen, "0=暂停  250=正常 1.0×  1000=最快 4.0×   方向键 ±10（Shift ±1）",
+             (box.x + 22, box.bottom - 20), 10, SUB, False, "midleft")
+
+
+# v2.52.0：单键快捷放置。只挑与现有快捷键不冲突的字母（R 旋转 / V 参数 / M 复制 /
+# W 示波器 / P 波形暂停 / H 帮助 / G 吸附 / T 角度 / Y 通道 / Z 换芯片 / C-Ctrl 复制
+# 都已被占用，不抢）；按下后进入幽灵放置：左键落点、R 旋转、右键或 Esc 取消。
+QUICK_PLACE_KEYS = {
+    pygame.K_b: "battery",      # 电池
+    pygame.K_l: "lamp",         # 小灯泡
+    pygame.K_s: "switch",       # 开关
+    pygame.K_a: "ammeter",      # 电流表
+    pygame.K_e: "led",          # LED
+    pygame.K_d: "diode",        # 二极管
+    pygame.K_c: "cap",          # 电容
+    pygame.K_i: "inductor",     # 线圈
+    pygame.K_f: "fuse",         # 保险丝
+    pygame.K_u: "tactile",      # 按钮
+    pygame.K_k: "spdt",         # 单刀双掷
+    pygame.K_o: "rheostat",     # 滑动变阻器
+    pygame.K_q: "npn",          # 三极管
+}
+
+
+def quick_place_ghost(st, kind, screen):
+    """单键快捷放置：查找该 kind 的第一个可用元件，进入幽灵放置状态。"""
+    item = None
+    for cat in CATALOG:
+        for it in cat["items"]:
+            if it.get("kind") == kind and not it.get("hidden"):
+                item = it
+                break
+        if item is not None:
+            break
+    if item is None:
+        for cat in CATALOG:
+            for it in cat["items"]:
+                if it.get("kind") == kind:
+                    item = it
+                    break
+            if item is not None:
+                break
+    if item is None:
+        toast(st, "元件库里没有这种元件：%s" % kind, 1.6)
+        return False
+    _need = kind_unlock_level(kind)
+    if _need > st.get("level", 1):
+        toast(st, "%s 需要 %s 才能使用" % (item.get("name", "该元件"),
+                                          LEVEL_NAMES[_need - 1]), 2.0)
+        return False
+    g = copy.deepcopy(item)
+    for k2 in ("vmin", "vmax", "step"):
+        g.pop(k2, None)
+    g["rot"] = 0
+    g.setdefault("closed", True)
+    lay = layout(*screen.get_size())
+    mp = pygame.mouse.get_pos()
+    if lay["canvas"].collidepoint(mp):
+        pos = screen_to_world(st, mp, lay["canvas"])
+    else:
+        v = view_of(st, lay["canvas"])
+        pos = (v["cx"], v["cy"])
+    g["x"], g["y"] = pos
+    st["ghost"] = g
+    st["_ghost_item"] = item
+    toast(st, "放置 %s：左键落下 · R 旋转 · Esc/右键取消" % item.get("name", "元件"), 1.8)
+    return True
 
 
 def focus_on_comps(st):
@@ -17127,6 +17409,17 @@ def draw_status(screen, st, lay, w):
     text(screen, txt, (14, r.centery), 11, SUB, False, "midleft")
     hint = "空格 运行/停止  R 旋转  V 参数  M 复制/磁场  Ctrl+J 超声  Ctrl+Q 声波  Alt+S 次声  Ctrl+B 编程  H 帮助"
     text(screen, hint, (w - 14, r.centery), 11, (110, 118, 136), False, "midright")
+    # v2.52.0：顶栏放不下声音提示时，改画在底部状态栏正中间（左右文字之间一定有空档）
+    if st.get("_sound_hint_where") != "top":
+        _hw2 = text_w(SOUND_HINT_TEXT, 11, False)
+        _lw = 14 + text_w(txt, 11, False)
+        _rw = w - 14 - text_w(hint, 11, False)
+        _cx = (_lw + _rw) // 2
+        if _cx - _hw2 // 2 >= _lw + 6 and _cx + _hw2 // 2 <= _rw - 6 and _rw > _lw:
+            text(screen, SOUND_HINT_TEXT, (_cx, r.centery), 11, HINT_RED, False, "center")
+        else:                       # 极窄窗口：贴着左文字后面画，保证仍然看得见
+            text(screen, SOUND_HINT_TEXT, (_lw + 8, r.centery), 11, HINT_RED, False, "midleft")
+        st["_sound_hint_where"] = "bottom"
 
 
 def _draw_input_two(screen, st, inp, c, canvas):
@@ -17353,6 +17646,10 @@ def draw_account_panel(screen, st, w, h):
     pygame.draw.rect(screen, (120, 172, 240), box, 1, border_radius=12)
     mouse = pygame.mouse.get_pos()
     text(screen, "账号管理", (box.x + 26, box.y + 16), 22, TEXT, True, "topleft")
+    # v2.52.0：标题右侧一行红色小字（账号系统不是真正的登录，只用来记等级；装置面向儿童）
+    _nw = text_w(ACCT_NOTE_TEXT, 12, True)
+    text(screen, ACCT_NOTE_TEXT, (box.right - 26, box.y + 28), 12, HINT_RED, True, "midright")
+    st["_acct_note_rect"] = pygame.Rect(box.right - 26 - _nw, box.y + 28 - 9, _nw, 18)
     if cur:
         st_line = "当前账号：%s   %s · 积分 %d · 已领 %d 关（进度自动保存）" % (
             cur, LEVEL_NAMES[max(1, min(5, int(st.get("level", 1)))) - 1],
@@ -26442,6 +26739,59 @@ def handle_event(e, st, screen):
 
     if e.type == pygame.KEYDOWN:
         _mod = getattr(e, "mod", 0)
+        # v2.52.0：Ctrl+. 开关模拟调速面板（再按一次关闭）
+        if (_mod & pygame.KMOD_CTRL) and e.key == pygame.K_PERIOD:
+            st["speed_panel"] = not st.get("speed_panel")
+            if st["speed_panel"]:
+                st["_spd_text"] = str(speed_value_of(st))
+                st["_spd_focus"] = True
+                st["_spd_drag"] = None
+                st["_spd_msg"] = ""
+                set_text_input(False)
+            else:
+                st["_spd_drag"] = None
+                st["_spd_focus"] = False
+                _sp = PREFS.get("sim_speed")
+                if abs(float(_sp if _sp is not None else 1.0) - float(st.get("sim_speed", 1.0))) > 1e-9:
+                    PREFS["sim_speed"] = float(st.get("sim_speed", 1.0))
+                    try:
+                        save_prefs()
+                    except Exception:
+                        pass
+            return True
+        # 调速面板打开时：数字键/退格/回车/方向键只作用于面板，吞掉其它画布快捷键
+        if st.get("speed_panel"):
+            if e.key == pygame.K_ESCAPE:
+                st["speed_panel"] = False
+                st["_spd_drag"] = None
+                st["_spd_focus"] = False
+                _spd_save_pref(st)
+            elif e.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                st["_spd_focus"] = True
+                _spd_apply_text(st, live=False)
+            elif e.key == pygame.K_BACKSPACE:
+                st["_spd_focus"] = True
+                st["_spd_text"] = (st.get("_spd_text") or "")[:-1]
+                st["_spd_msg"] = ""
+            elif e.key in (pygame.K_UP, pygame.K_DOWN):
+                _d = 10 if e.key == pygame.K_UP else -10
+                if _mod & pygame.KMOD_SHIFT:
+                    _d = 1 if e.key == pygame.K_UP else -1
+                _nv = set_speed_value(st, speed_value_of(st) + _d, save=True)
+                st["_spd_text"] = str(_nv)
+                st["_spd_msg"] = ""
+            elif (_mod & pygame.KMOD_CTRL) and e.key == pygame.K_a:
+                st["_spd_text"] = ""
+            else:
+                _ch = _spd_digit_ch(e.key)
+                if _ch is not None:
+                    st["_spd_focus"] = True
+                    _t = (st.get("_spd_text") or "") + _ch
+                    if len(_t) > 4:
+                        _t = _t[-4:]
+                    st["_spd_text"] = _t
+                    _spd_apply_text(st, live=True)     # 边打边生效：0~1000 内立即调速度
+            return True
         # v2.48.0：控制台输入框聚焦时——回车提交输入，Esc 退出输入；其余键交给 _txt_event，不吃画布快捷键
         if _txt_owner(st) == "console":
             if e.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
@@ -26733,6 +27083,23 @@ def handle_event(e, st, screen):
         elif e.key == pygame.K_F8:
             # F8：把当前画面（含波形窗）导出成 PNG
             scope_export_png(st)
+        elif e.key == pygame.K_HOME:
+            # v2.52.0：Home 适应屏幕（把所有元件框进可见区并居中）
+            fit_view(st, lay["canvas"])
+        elif e.key == pygame.K_x and not (getattr(e, "mod", 0) & pygame.KMOD_CTRL):
+            # v2.52.0：X 反转（180°）选中 / 鼠标指着的元件
+            _ci_x = st.get("sel")
+            if _ci_x is None or not (0 <= _ci_x < len(st["comps"])):
+                _ci_x = hit_component(st, screen_to_world(
+                    st, pygame.mouse.get_pos(), lay["canvas"]))
+            if _ci_x is not None and 0 <= _ci_x < len(st["comps"]):
+                _cx_ = st["comps"][_ci_x]
+                _cx_["rot"] = (int(_cx_.get("rot", 0)) + 180) % 360
+                st["dirty"] = True
+                toast(st, "已反向旋转 180°（X）", 1.2)
+        elif e.key in QUICK_PLACE_KEYS and not (getattr(e, "mod", 0) & (pygame.KMOD_CTRL | pygame.KMOD_ALT)):
+            # v2.52.0：单键快捷放置（不与已有快捷键冲突的键）
+            quick_place_ghost(st, QUICK_PLACE_KEYS[e.key], screen)
         elif e.key in (pygame.K_h, pygame.K_F1):
             st["help"] = not st["help"]
             if st["help"]:
@@ -26869,6 +27236,22 @@ def handle_event(e, st, screen):
 
     if e.type == pygame.MOUSEWHEEL:
         mouse = pygame.mouse.get_pos()
+        # v2.52.0：调速面板上滚轮 ±10 档
+        if st.get("speed_panel"):
+            _sb = st.get("_spd_box")
+            if _sb and _sb.collidepoint(mouse):
+                _nvw = set_speed_value(st, speed_value_of(st) + (10 if e.y > 0 else -10), save=True)
+                st["_spd_text"] = str(_nvw)
+                st["_spd_msg"] = ""
+                return True
+        # v2.52.0：Ctrl+滚轮在画布上缩放
+        try:
+            _modw = pygame.key.get_mods()
+        except Exception:
+            _modw = 0
+        if (_modw & pygame.KMOD_CTRL) and lay["canvas"].collidepoint(mouse):
+            zoom_by(st, lay["canvas"], 1 if e.y > 0 else -1)
+            return True
         if st.get("level_pick") is not None:
             return True                       # 选级别弹窗：吞掉滚轮
         if st.get("filedlg") is not None:
@@ -26925,6 +27308,31 @@ def handle_event(e, st, screen):
 
     if e.type == pygame.MOUSEBUTTONDOWN:
         mouse = e.pos
+        # v2.52.0：调速面板在最上层——先处理面板内的关闭 / 拖滑块 / 点输入框
+        if st.get("speed_panel"):
+            _bx = st.get("_spd_box") or speed_panel_rect(*screen.get_size())
+            st["_spd_box"] = _bx
+            if e.button == 1 and _bx.collidepoint(mouse):
+                _cb = st.get("_spd_close")
+                _tr = st.get("_spd_track")
+                _ib = st.get("_spd_input")
+                if _cb and _cb.collidepoint(mouse):
+                    _spd_apply_text(st, live=False) if (st.get("_spd_text") or "").strip() else None
+                    _spd_save_pref(st)
+                    st["speed_panel"] = False
+                    st["_spd_drag"] = None
+                    st["_spd_focus"] = False
+                    return True
+                if _tr and _tr.inflate(0, 26).collidepoint(mouse):
+                    st["_spd_drag"] = True
+                    st["_spd_focus"] = False
+                    _spd_set_from_x(st, mouse[0])
+                    return True
+                if _ib and _ib.collidepoint(mouse):
+                    st["_spd_focus"] = True
+                    return True
+                st["_spd_focus"] = False
+                return True
         # v2.51.5：右键菜单开着时，先判有没有点菜单里的按钮
         if st.get("ctx_menu"):
             _cm = st["ctx_menu"]
@@ -27409,6 +27817,10 @@ def handle_event(e, st, screen):
 
     if e.type == pygame.MOUSEMOTION:
         wpos = screen_to_world(st, e.pos, lay["canvas"])
+        # v2.52.0：拖动调速滑块
+        if st.get("_spd_drag"):
+            _spd_set_from_x(st, e.pos[0])
+            return True
         # 拖万用表旋钮：鼠标绕旋钮中心转多少度，旋钮就转多少度（表体不动）
         if st.get("_dial_drag"):
             dd = st["_dial_drag"]
@@ -27463,6 +27875,11 @@ def handle_event(e, st, screen):
         return True
 
     if e.type == pygame.MOUSEBUTTONUP and e.button == 1:
+        if st.get("_spd_drag"):
+            st["_spd_drag"] = None
+            # 松手时把当前速度写回偏好（与设置页的 sim_speed 是同一个字段）
+            _spd_save_pref(st)
+            return True
         if st.get("_dial_drag"):
             dd = st["_dial_drag"]
             st["_dial_drag"] = None
@@ -28129,11 +28546,11 @@ def draw_settings(screen, st, w, h):
             text(screen, msg, (rx, box.y + 336), 13, (255, 214, 130), False, "topleft")
     else:  # about
         text(screen, "关于", (rx, box.y + 72), 19, TEXT, True, "topleft")
-        info_lines = ["电路建模模拟器  v2.51.5",
+        info_lines = ["电路建模模拟器  v2.52.0",
                       "元件库：%d 个元件" % COMPONENT_TOTAL,
                       "关卡：%d 关    百科：%d 篇" % (len(TASKS), len(WIKI_ENTRIES)),
                       "编程：Arduino C++ 子集（含常用库头文件与标准 C++ 头文件）",
-                      "自检：1086 项 / 73 段",
+                      "自检：1108 项 / 75 段",
                       "引擎：pygame + 自写 MNA 求解器"]
         for i, ln in enumerate(info_lines):
             text(screen, ln, (rx, box.y + 110 + i * 26), 15, TEXT if i == 0 else SUB, i == 0, "topleft")
@@ -28490,6 +28907,7 @@ def draw_frame(screen, st, now):
     draw_picker(screen, st, w, h)
     draw_toast(screen, st, lay)
     draw_help(screen, st, w, h)
+    draw_speed_panel(screen, st, w, h)   # v2.52.0：Ctrl+. 调速面板（在普通弹窗之上、设置之下）
     draw_task_panel(screen, st, w, h)
     draw_task_ref(screen, st, w, h)       # 任务电路图小窗：叠在任务面板之上
     draw_filedlg(screen, st, w, h)
@@ -28546,7 +28964,7 @@ def _open_desktop_fullscreen():
 
 def run_gui():
     pygame.init()
-    pygame.display.set_caption("电路建模模拟器 v2.51.5 · %d 个元件 · 有问题点「申诉」" % COMPONENT_TOTAL)
+    pygame.display.set_caption("电路建模模拟器 v2.52.0 · %d 个元件 · 有问题点「申诉」" % COMPONENT_TOTAL)
     screen = _open_desktop_fullscreen()
     _apply_app_icon()                       # 任务栏/Alt+Tab 用 motor_icon
     # SDL2 默认接收文件拖放并触发 WINDOWDROP；部分 pygame 版本需要显式开启。
@@ -28644,7 +29062,7 @@ def run_gui():
         if st["running"] and (st["dirty"] or st["has_storage"]):
             # v2.39.8 仿真速度：用累加器决定这一帧推进几步（0.5 慢 / 1 正常 / 2 快 / 4 很快）
             # dt 始终保持 SIM_DT 不变，只改步数，瞬态积分精度不受影响。
-            _sp = max(0.25, min(4.0, float(st.get("sim_speed", 1.0))))
+            _sp = max(0.0, min(4.0, float(st.get("sim_speed", 1.0))))
             _acc = st.get("_speed_acc", 0.0) + _sp
             _nsteps = int(_acc)
             st["_speed_acc"] = _acc - _nsteps     # 小数留到下一帧：0.5 就是每两帧推一步
@@ -33799,6 +34217,168 @@ while True:
         pygame.display.set_mode((1280, 800))
     except Exception as _e73:
         check("73段测试不报错(%s)" % type(_e73).__name__, 0.0, 1.0, 0)
+    # ---------- 74) v2.52.0 界面提示小字：账号管理说明 + 网页版声音提示 ----------
+    try:
+        def _red_px(surf_, rect_):
+            _n = 0
+            for _yy in range(rect_.top, rect_.bottom):
+                for _xx in range(rect_.left, rect_.right):
+                    if 0 <= _xx < surf_.get_width() and 0 <= _yy < surf_.get_height():
+                        _c = surf_.get_at((_xx, _yy))
+                        if _c[0] >= 150 and _c[0] - _c[1] >= 25 and _c[0] - _c[2] >= 25:
+                            _n += 1
+            return _n
+
+        _s74 = pygame.display.get_surface() or pygame.display.set_mode((1280, 800))
+        _st74 = new_state()
+        _st74["level_pick"] = None
+        _st74["acct_open"] = True
+        _st74["_screen_size"] = _s74.get_size()
+        draw_frame(_s74, _st74, time.time())
+        _nr74 = _st74.get("_acct_note_rect")
+        check("账号管理弹窗有红色提示小字的位置",
+              1.0 if (_nr74 is not None and _nr74.width >= 250 and _nr74.top >= 0) else 0.0, 1.0, 0)
+        check("账号管理提示确实是红字（采样红色像素>40）",
+              1.0 if (_nr74 is not None and _red_px(_s74, _nr74) > 40) else 0.0, 1.0, 0)
+        _st74["acct_open"] = False          # 关掉弹窗（弹窗的黑色遮罩会盖住状态栏）
+        draw_frame(_s74, _st74, time.time())
+        check("1280 宽顶栏放不下时声音提示自动落到状态栏",
+              1.0 if _st74.get("_sound_hint_where") == "bottom" else 0.0, 1.0, 0)
+        _hb74 = pygame.Rect(360, _s74.get_height() - 32, 560, 32)
+        check("状态栏中间画出红色声音提示",
+              1.0 if _red_px(_s74, _hb74) > 40 else 0.0, 1.0, 0)
+
+        _s74b = pygame.display.set_mode((1920, 1000))
+        _st74b = new_state()
+        _st74b["level_pick"] = None
+        _st74b["_screen_size"] = _s74b.get_size()
+        draw_frame(_s74b, _st74b, time.time())
+        _tb74 = pygame.Rect(350, 0, 620, 52)
+        check("1920 宽时声音提示画在顶栏空档",
+              1.0 if (_st74b.get("_sound_hint_where") == "top"
+                      and _red_px(_s74b, _tb74) > 40) else 0.0, 1.0, 0)
+        check("两句提示文字内容正确",
+              1.0 if (all(k in ACCT_NOTE_TEXT for k in ("登录", "记录等级", "儿童"))
+                      and all(k in SOUND_HINT_TEXT for k in ("网页版", "声音"))) else 0.0, 1.0, 0)
+        pygame.display.set_mode((1280, 800))
+    except Exception as _e74:
+        check("74段测试不报错(%s)" % type(_e74).__name__, 0.0, 1.0, 0)
+    # ---------- 75) v2.52.0 Ctrl+. 调速面板 + Home 适应屏幕 + 单键放置 + X 反转 ----------
+    try:
+        _s75 = pygame.display.get_surface() or pygame.display.set_mode((1280, 800))
+        _st75 = new_state()
+        _st75["level_pick"] = None
+        _st75["_screen_size"] = _s75.get_size()
+        _old_speed = float(PREFS.get("sim_speed", 1.0))
+        set_speed_value(_st75, 250, save=False)
+
+        def _k75(key, mod=0):
+            handle_event(pygame.event.Event(pygame.KEYDOWN,
+                                            {"key": key, "mod": mod, "unicode": ""}),
+                         _st75, _s75)
+
+        check("默认速度刻度为 250（=1.0×）", float(speed_value_of(_st75)), 250.0, 0.5)
+        _k75(pygame.K_PERIOD, pygame.KMOD_CTRL)
+        check("Ctrl+. 打开调速面板", 1.0 if _st75.get("speed_panel") else 0.0, 1.0, 0)
+        draw_frame(_s75, _st75, time.time())
+        _bx75 = _st75.get("_spd_box") or pygame.Rect(0, 0, 0, 0)
+        check("面板画出输入框/滑块/关闭按钮",
+              1.0 if (_st75.get("_spd_input") and _st75.get("_spd_track")
+                      and _st75.get("_spd_close") and _bx75.width > 300) else 0.0, 1.0, 0)
+        _k75(pygame.K_5)
+        _k75(pygame.K_0)
+        _k75(pygame.K_0)
+        check("输入 500 即时把速度调到 2.0×", float(_st75.get("sim_speed", 0.0)), 2.0, 0.001)
+        _k75(pygame.K_RETURN)
+        check("回车后把速度写进偏好", float(PREFS.get("sim_speed", 0.0)), 2.0, 0.001)
+        # 超出范围自动限幅到 1000
+        _st75["_spd_text"] = "1500"
+        _k75(pygame.K_RETURN)
+        check("输入 1500 回车被限制到 1000（4.0×）",
+              1.0 if (speed_value_of(_st75) == 1000 and float(_st75["sim_speed"]) == 4.0
+                      and _st75["_spd_text"] == "1000") else 0.0, 1.0, 0)
+        # 0 档：暂停推进
+        _st75["_spd_text"] = "0"
+        _k75(pygame.K_RETURN)
+        check("输入 0 速度为 0（暂停推进）",
+              1.0 if (speed_value_of(_st75) == 0 and float(_st75["sim_speed"]) == 0.0) else 0.0, 1.0, 0)
+        # 滑块拖动：按下 → 拖到 75% → 松手
+        draw_frame(_s75, _st75, time.time())
+        _tr75 = _st75["_spd_track"]
+        _y75 = _tr75.centery
+        _x0 = _tr75.x
+        handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN,
+                                        {"pos": (_x0 + 4, _y75), "button": 1}), _st75, _s75)
+        handle_event(pygame.event.Event(pygame.MOUSEMOTION,
+                                        {"pos": (_x0 + int(_tr75.w * 0.75), _y75),
+                                         "rel": (0, 0), "buttons": (1, 0, 0)}), _st75, _s75)
+        handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP,
+                                        {"pos": (_x0 + int(_tr75.w * 0.75), _y75), "button": 1}),
+                     _st75, _s75)
+        check("拖滑块到 75% 得约 750 档", float(speed_value_of(_st75)), 750.0, 12.0)
+        _k75(pygame.K_PERIOD, pygame.KMOD_CTRL)
+        check("再按 Ctrl+. 关闭面板", 1.0 if not _st75.get("speed_panel") else 0.0, 1.0, 0)
+
+        # Home 适应屏幕
+        _st75b = new_state()
+        _st75b["level_pick"] = None
+        _st75b["comps"] = [_new("resistor", "电阻", 100, 100, 100, unit="Ω"),
+                           _new("resistor", "电阻", 100, 900, 500, unit="Ω")]
+        _r75 = pygame.Rect(240, 52, 800, 600)
+        _z75 = fit_view(_st75b, _r75)
+        _vv75 = view_of(_st75b, _r75)
+        _inside75 = True
+        for _c75 in _st75b["comps"]:
+            _sx, _sy = world_to_screen(_st75b, (_c75["x"], _c75["y"]), _r75)
+            if not (0 <= _sx - _r75.x <= _r75.width and 0 <= _sy - _r75.y <= _r75.height):
+                _inside75 = False
+        check("Home 适应屏幕把所有元件放进画布", 1.0 if _inside75 else 0.0, 1.0, 0)
+        check("Home 后相机对准电路中心",
+              1.0 if (abs(_vv75["cx"] - 500.0) < 1 and abs(_vv75["cy"] - 300.0) < 1) else 0.0, 1.0, 0)
+        check("Home 缩放倍率在 20%~300% 内",
+              1.0 if 0.19 <= _z75 <= 3.01 else 0.0, 1.0, 0)
+
+        # 单键快捷放置：所有映射的 kind 都在元件库里，且没有占用已有快捷键
+        _all_kinds75 = set()
+        for _cat75 in CATALOG:
+            for _it75 in _cat75["items"]:
+                _all_kinds75.add(_it75.get("kind"))
+        check("13 个单键快捷放置都有对应元件",
+              float(len([k for k in QUICK_PLACE_KEYS.values() if k in _all_kinds75])),
+              float(len(QUICK_PLACE_KEYS)), 0)
+        _used75 = {pygame.K_r, pygame.K_v, pygame.K_m, pygame.K_w, pygame.K_p,
+                   pygame.K_h, pygame.K_g, pygame.K_t, pygame.K_y, pygame.K_z,
+                   pygame.K_SPACE, pygame.K_HOME}
+        check("快捷放置键不与现有单键冲突",
+              1.0 if not (set(QUICK_PLACE_KEYS) & _used75) else 0.0, 1.0, 0)
+        _st75c = new_state()
+        _st75c["level_pick"] = None
+        _st75c["level"] = 5
+        _st75c["_screen_size"] = _s75.get_size()
+        _ok75c = quick_place_ghost(_st75c, QUICK_PLACE_KEYS[pygame.K_b], _s75)
+        check("按 B 进入电池放置（ghost=battery）",
+              1.0 if (_ok75c and (_st75c.get("ghost") or {}).get("kind") == "battery") else 0.0, 1.0, 0)
+        # X 反转 180°
+        _st75c["ghost"] = None
+        _st75c["ghost"] = None
+        _st75c["_ghost_item"] = None
+        _st75c["comps"] = [_new("resistor", "电阻", 100, 400, 300, unit="Ω")]
+        _st75c["sel"] = 0
+        handle_event(pygame.event.Event(pygame.KEYDOWN,
+                                        {"key": pygame.K_x, "mod": 0, "unicode": ""}),
+                     _st75c, _s75)
+        check("按 X 把选中元件反转 180°",
+              float(_st75c["comps"][0].get("rot", 0)), 180.0, 0.1)
+
+        # 还原偏好，避免自检留下改过的速度
+        PREFS["sim_speed"] = _old_speed
+        try:
+            save_prefs()
+        except Exception:
+            pass
+        pygame.display.set_mode((1280, 800))
+    except Exception as _e75:
+        check("75段测试不报错(%s)" % type(_e75).__name__, 0.0, 1.0, 0)
     _CLIP_TEST = None          # 恢复：自检结束后走真正的系统剪贴板
     print("\n自检结果:", "全部通过" if ok else "有失败项")
     return ok
