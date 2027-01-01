@@ -1,0 +1,115 @@
+name: Build macOS App
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  intel:
+    runs-on: macos-15-intel
+    env:
+      ARCH: Intel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install build tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pygame-ce numpy pyinstaller pillow
+      - name: Prepare macOS source and icon
+        run: |
+          python mac_patch.py
+          iconutil -c icns mac_icon.iconset -o mac_icon.icns
+      - name: Build .app
+        run: |
+          python -m PyInstaller --noconfirm --onefile --windowed --clean --name CircuitSim --icon mac_icon.icns --add-data "mac_icon.png:." core_mac.py
+          rm -rf "电路模拟系统.app"
+          mv dist/CircuitSim.app "电路模拟系统.app"
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleDisplayName string 电路模拟系统' "电路模拟系统.app/Contents/Info.plist" || true
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleName string 电路模拟系统' "电路模拟系统.app/Contents/Info.plist" || true
+          /usr/libexec/PlistBuddy -c 'Add :LSMinimumSystemVersion string 11.0' "电路模拟系统.app/Contents/Info.plist" || true
+      - name: Make dmg and split
+        run: |
+          hdiutil create -volname "电路模拟系统" -srcfolder "电路模拟系统.app" -ov -format UDZO "CircuitSim_Mac_v2.52.0_Intel.dmg"
+          ls -l "CircuitSim_Mac_v2.52.0_Intel.dmg"
+          shasum -a 256 "CircuitSim_Mac_v2.52.0_Intel.dmg"
+          rm -f CircuitSim_Mac_v2.52.0_Intel.part*.bin
+          split -b 12000000 -d "CircuitSim_Mac_v2.52.0_Intel.dmg" "CircuitSim_Mac_v2.52.0_Intel.part"
+          i=1
+          for f in CircuitSim_Mac_v2.52.0_Intel.part??; do
+            mv "$f" "CircuitSim_Mac_v2.52.0_Intel.part${i}.bin"
+            i=$((i+1))
+          done
+          ls -l CircuitSim_Mac_v2.52.0_Intel.part*.bin
+      - name: Commit dmg to main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f "CircuitSim_Mac_v2.52.0_Intel.dmg" CircuitSim_Mac_v2.52.0_Intel.part*.bin
+          git diff --cached --quiet || git commit -m "Add macOS app dmg (Intel) v2.52.0"
+          git pull --rebase origin main || true
+          git push origin HEAD:main
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mac-Intel-dmg
+          path: CircuitSim_Mac_v2.52.0_Intel.dmg
+
+  apple:
+    needs: intel
+    runs-on: macos-latest
+    env:
+      ARCH: AppleSilicon
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install build tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pygame-ce numpy pyinstaller pillow
+      - name: Prepare macOS source and icon
+        run: |
+          python mac_patch.py
+          iconutil -c icns mac_icon.iconset -o mac_icon.icns
+      - name: Build .app
+        run: |
+          python -m PyInstaller --noconfirm --onefile --windowed --clean --name CircuitSim --icon mac_icon.icns --add-data "mac_icon.png:." core_mac.py
+          rm -rf "电路模拟系统.app"
+          mv dist/CircuitSim.app "电路模拟系统.app"
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleDisplayName string 电路模拟系统' "电路模拟系统.app/Contents/Info.plist" || true
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleName string 电路模拟系统' "电路模拟系统.app/Contents/Info.plist" || true
+          /usr/libexec/PlistBuddy -c 'Add :LSMinimumSystemVersion string 11.0' "电路模拟系统.app/Contents/Info.plist" || true
+      - name: Make dmg and split
+        run: |
+          hdiutil create -volname "电路模拟系统" -srcfolder "电路模拟系统.app" -ov -format UDZO "CircuitSim_Mac_v2.52.0_AppleSilicon.dmg"
+          ls -l "CircuitSim_Mac_v2.52.0_AppleSilicon.dmg"
+          shasum -a 256 "CircuitSim_Mac_v2.52.0_AppleSilicon.dmg"
+          rm -f CircuitSim_Mac_v2.52.0_AppleSilicon.part*.bin
+          split -b 12000000 -d "CircuitSim_Mac_v2.52.0_AppleSilicon.dmg" "CircuitSim_Mac_v2.52.0_AppleSilicon.part"
+          i=1
+          for f in CircuitSim_Mac_v2.52.0_AppleSilicon.part??; do
+            mv "$f" "CircuitSim_Mac_v2.52.0_AppleSilicon.part${i}.bin"
+            i=$((i+1))
+          done
+          ls -l CircuitSim_Mac_v2.52.0_AppleSilicon.part*.bin
+      - name: Commit dmg to main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f "CircuitSim_Mac_v2.52.0_AppleSilicon.dmg" CircuitSim_Mac_v2.52.0_AppleSilicon.part*.bin
+          git diff --cached --quiet || git commit -m "Add macOS app dmg (Apple Silicon) v2.52.0"
+          git pull --rebase origin main || true
+          git push origin HEAD:main
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mac-AppleSilicon-dmg
+          path: CircuitSim_Mac_v2.52.0_AppleSilicon.dmg
