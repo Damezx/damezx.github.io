@@ -8215,7 +8215,11 @@ def reset_prefs():
 def apply_prefs_to_state(st):
     """把偏好应用到某个状态（新状态创建后调用）。"""
     st["audio_enabled"] = bool(PREFS.get("sound", True))
-    st["sim_speed"] = float(PREFS.get("sim_speed", 1.0))
+    try:
+        _spd = float(PREFS.get("sim_speed", 1.0))
+    except (TypeError, ValueError):
+        _spd = 1.0
+    st["sim_speed"] = max(0.1, min(4.0, _spd))   # 最低 0.1×：旧设置里的 0 也被抬回 0.1
 
 
 def get_font(size, bold=False):
@@ -15746,16 +15750,17 @@ def fit_view(st, r):
     return z
 
 
-# ---- v2.52.0：Ctrl+. 模拟调速面板（0~1000 滑块 + 数值输入框） ----
+# ---- v2.52.0：Ctrl+. 模拟调速面板（25~1000 滑块 + 数值输入框） ----
 SPEED_VAL_MAX = 1000
-SPEED_VAL_PER_X = 250.0        # 250 = 1.0× 正常；1000 = 4.0× 最快；0 = 暂停推进
+SPEED_VAL_MIN = 25              # 最低 0.1×；暂停请按空格，不再用速度=0 暂停
+SPEED_VAL_PER_X = 250.0        # 25 = 0.1× 最慢；250 = 1.0× 正常；1000 = 4.0× 最快
 SPEED_PANEL_W, SPEED_PANEL_H = 470, 170
 
 
 def speed_value_of(st):
-    """当前仿真速度换算成面板刻度 0~1000。"""
+    """当前仿真速度换算成面板刻度 25~1000（最低 0.1×）。"""
     x = float(st.get("sim_speed", 1.0))
-    return int(round(max(0.0, min(4.0, x)) * SPEED_VAL_PER_X))
+    return int(round(max(SPEED_VAL_MIN / SPEED_VAL_PER_X, min(4.0, x)) * SPEED_VAL_PER_X))
 
 
 def set_speed_value(st, val, save=False):
@@ -15764,7 +15769,7 @@ def set_speed_value(st, val, save=False):
         v = int(round(float(val)))
     except (TypeError, ValueError):
         v = 250
-    v = max(0, min(SPEED_VAL_MAX, v))
+    v = max(SPEED_VAL_MIN, min(SPEED_VAL_MAX, v))
     st["sim_speed"] = v / SPEED_VAL_PER_X
     st["_speed_acc"] = 0.0
     if save:
@@ -15788,8 +15793,8 @@ def _spd_digit_ch(key):
 
 def _speed_desc(v):
     mult = v / SPEED_VAL_PER_X
-    if v <= 0:
-        return "暂停推进（不消耗仿真时间）"
+    if v <= SPEED_VAL_MIN:
+        return "最慢 0.10×（暂停按空格）"
     if abs(mult - 1.0) < 0.02:
         return "正常速度 1.00×"
     if mult < 1.0:
@@ -15804,25 +15809,25 @@ def _spd_apply_text(st, live=False):
     raw = (st.get("_spd_text") or "").strip()
     if not raw:
         if not live:
-            st["_spd_msg"] = "请输入 0~1000 的数字"
+            st["_spd_msg"] = "请输入 25~1000 的数字（0.1× ~ 4.0×）"
         return False
     try:
         v = float(raw)
     except ValueError:
         if not live:
-            st["_spd_msg"] = "只能输入数字（0~1000）"
+            st["_spd_msg"] = "只能输入数字（25~1000）"
         return False
     if live:
-        if 0 <= v <= SPEED_VAL_MAX:
+        if SPEED_VAL_MIN <= v <= SPEED_VAL_MAX:
             set_speed_value(st, v, save=False)
             st["_spd_msg"] = ""
             return True
-        st["_spd_msg"] = "超出 0~1000，回车自动限幅"
+        st["_spd_msg"] = "范围 25~1000（0.1×~4.0×），回车自动限幅"
         return False
-    clamped = v < 0 or v > SPEED_VAL_MAX
+    clamped = v < SPEED_VAL_MIN or v > SPEED_VAL_MAX
     nv = set_speed_value(st, v, save=True)
     st["_spd_text"] = str(nv)
-    st["_spd_msg"] = ("已限制为 %d（范围 0~1000）" % nv) if clamped else ("已设为 %d" % nv)
+    st["_spd_msg"] = ("已限制为 %d（范围 25~1000，最低 0.1×）" % nv) if clamped else ("已设为 %d" % nv)
     return True
 
 
@@ -15869,7 +15874,7 @@ def draw_speed_panel(screen, st, w, h):
     pygame.draw.rect(screen, (28, 32, 42), box, border_radius=14)
     pygame.draw.rect(screen, (82, 96, 122), box, 1, border_radius=14)
     text(screen, "模拟速度", (box.x + 20, box.y + 24), 16, TEXT, True, "midleft")
-    text(screen, "Ctrl+. 开关 · 输入 0~1000 回车 · 拖动滑块", (box.x + 104, box.y + 24), 11, SUB, False, "midleft")
+    text(screen, "Ctrl+. 开关 · 输入 25~1000 回车 · 拖动滑块", (box.x + 104, box.y + 24), 11, SUB, False, "midleft")
     cb = pygame.Rect(box.right - 38, box.y + 10, 28, 28)
     st["_spd_close"] = cb
     hovc = cb.collidepoint(mouse)
@@ -15905,14 +15910,14 @@ def draw_speed_panel(screen, st, w, h):
     hovk = st.get("_spd_drag") or tr.inflate(0, 24).collidepoint(mouse)
     pygame.draw.circle(screen, (26, 34, 52), (kx, ky), 12)
     pygame.draw.circle(screen, (242, 247, 255) if hovk else (176, 202, 240), (kx, ky), 9)
-    for vv, lab in ((0, "0"), (250, "250"), (500, "500"), (750, "750"), (1000, "1000")):
+    for vv, lab in ((SPEED_VAL_MIN, "25"), (250, "250"), (500, "500"), (750, "750"), (1000, "1000")):
         xx = tr.x + int(round(tr.w * vv / 1000.0))
         text(screen, lab, (xx, tr.bottom + 15), 10, SUB, False, "center")
     msg = st.get("_spd_msg") or ""
     if msg:
         text(screen, msg, (box.x + 22, box.bottom - 20), 11, (255, 214, 130), False, "midleft")
     else:
-        text(screen, "0=暂停  250=正常 1.0×  1000=最快 4.0×   方向键 ±10（Shift ±1）",
+        text(screen, "25=最慢 0.1×  250=正常 1.0×  1000=最快 4.0×  暂停按空格  方向键 ±10（Shift ±1）",
              (box.x + 22, box.bottom - 20), 10, SUB, False, "midleft")
 
 
@@ -29062,7 +29067,7 @@ def run_gui():
         if st["running"] and (st["dirty"] or st["has_storage"]):
             # v2.39.8 仿真速度：用累加器决定这一帧推进几步（0.5 慢 / 1 正常 / 2 快 / 4 很快）
             # dt 始终保持 SIM_DT 不变，只改步数，瞬态积分精度不受影响。
-            _sp = max(0.0, min(4.0, float(st.get("sim_speed", 1.0))))
+            _sp = max(SPEED_VAL_MIN / SPEED_VAL_PER_X, min(4.0, float(st.get("sim_speed", 1.0))))
             _acc = st.get("_speed_acc", 0.0) + _sp
             _nsteps = int(_acc)
             st["_speed_acc"] = _acc - _nsteps     # 小数留到下一帧：0.5 就是每两帧推一步
@@ -34297,11 +34302,11 @@ while True:
         check("输入 1500 回车被限制到 1000（4.0×）",
               1.0 if (speed_value_of(_st75) == 1000 and float(_st75["sim_speed"]) == 4.0
                       and _st75["_spd_text"] == "1000") else 0.0, 1.0, 0)
-        # 0 档：暂停推进
+        # 0 档输入：最低限到 25 档（0.1×），暂停只能按空格
         _st75["_spd_text"] = "0"
         _k75(pygame.K_RETURN)
-        check("输入 0 速度为 0（暂停推进）",
-              1.0 if (speed_value_of(_st75) == 0 and float(_st75["sim_speed"]) == 0.0) else 0.0, 1.0, 0)
+        check("输入 0 被抬到最低 25 档（0.1×）",
+              1.0 if (speed_value_of(_st75) == 25 and abs(float(_st75["sim_speed"]) - 0.1) < 1e-9) else 0.0, 1.0, 0)
         # 滑块拖动：按下 → 拖到 75% → 松手
         draw_frame(_s75, _st75, time.time())
         _tr75 = _st75["_spd_track"]
