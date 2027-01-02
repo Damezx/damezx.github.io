@@ -404,10 +404,31 @@ class Surface(object):
         else:
             dx, dy = int(dest[0]), int(dest[1])
         try:
-            self.cmds.append(["B", dx, dy, src.cmds])
+            subs = src.cmds
         except Exception:
             return Rect(dx, dy, 0, 0)
-        return Rect(dx, dy, src.w, src.h)
+        if area is None:
+            self.cmds.append(["B", dx, dy, subs])
+            return Rect(dx, dy, src.w, src.h)
+        # 带源矩形裁切：源内容整体平移 -ax,-ay，目标区再与当前 clip 取交集
+        # （帮助页/长列表把内容缓存成一张长图后靠 area 滚动，必须支持这一参数）
+        ax, ay, aw, ah = _norm(area)
+        ax, ay, aw, ah = int(ax), int(ay), int(aw), int(ah)
+        if aw <= 0 or ah <= 0:
+            return Rect(dx, dy, 0, 0)
+        prev = self.clip
+        cx0, cy0, cx1, cy1 = dx, dy, dx + aw, dy + ah
+        if prev is not None:
+            cx0 = max(cx0, int(prev[0]))
+            cy0 = max(cy0, int(prev[1]))
+            cx1 = min(cx1, int(prev[0]) + int(prev[2]))
+            cy1 = min(cy1, int(prev[1]) + int(prev[3]))
+        if cx1 <= cx0 or cy1 <= cy0:
+            return Rect(dx, dy, aw, ah)
+        self.cmds.append(["C", [cx0, cy0, cx1 - cx0, cy1 - cy0]])
+        self.cmds.append(["B", dx - ax, dy - ay, subs])
+        self.cmds.append(["C", prev])
+        return Rect(dx, dy, aw, ah)
 
     def set_clip(self, rect):
         if rect is None:
