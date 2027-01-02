@@ -89,8 +89,9 @@
   ];
   /* MAC_BUILD 在 macOS 云端打包完成后填入实际分片与总字节数 */
   var MAC_BUILD = {
-    apple: { label: "Apple 芯片版（M1 / M2 / M3 / M4）", parts: [], total: 0,
-             filename: "电路模拟系统_Mac_v2.52.0_Apple芯片.dmg" },
+    apple: { label: "Apple 芯片版（M1 / M2 / M3 / M4）",
+             parts: ["CircuitSim_Mac_v2.52.0_AppleSilicon.part1.bin", "CircuitSim_Mac_v2.52.0_AppleSilicon.part2.bin"],
+             total: 22428186, filename: "电路模拟系统_Mac_v2.52.0_Apple芯片.dmg" },
     intel: { label: "Intel 芯片版（也可用 Rosetta 2 在 Apple 芯片运行）",
              parts: ["CircuitSim_Mac_v2.52.0_Intel.part1.bin", "CircuitSim_Mac_v2.52.0_Intel.part2.bin", "CircuitSim_Mac_v2.52.0_Intel.part3.bin"],
              total: 25266134, filename: "电路模拟系统_Mac_v2.52.0_Intel芯片.dmg" }
